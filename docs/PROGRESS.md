@@ -137,8 +137,7 @@ pnpm test
 - [x] Integration tests pass for signup and login, wrong password, profile update, token revoke
       giving 401 on `/mcp`, and the eval token contract (all 4 diets, unknown city giving 400)
 - [ ] User A cannot read, modify or cancel user B's cart, orders or confirmations (REST and MCP):
-      **met in the data layer only.** The commerce REST routes are Phase 4 and the MCP tools are
-      Phase 5. A's REST access to B's profile and tokens is tested now.
+      **met in the data layer, and over REST since Phase 4.** The MCP tools are Phase 5.
 
 ### Carried forward
 
@@ -147,6 +146,52 @@ pnpm test
 - **Phase 10:** set `TRUST_PROXY_HOPS=1`, real secrets and `ENABLE_EVAL_TOKEN=true` on the host;
   CI must set `TEST_DATABASE_URL`; choose `CLOCK_OVERRIDE_IST`.
 
+## Phase 4: commerce services, REST, simulator and SSE (done, 2026-12-21)
+
+### Built
+
+- `domain/search/`: dish-level search (name, kind, cuisine) with spelling tolerance, synonyms,
+  limits read from the query, and separate alternatives when nothing matches.
+- `catalog`, `cart`, `confirmation`, `order` and `audit` services (`domain/`), one service layer
+  for every caller, and the REST routes over them (see `README.md`).
+- `sim/`: the order simulator, which makes up missed steps from timestamps after a restart.
+- `events/bus.ts` and `GET /api/stream`.
+- `SIM_SPEED` setting. No new dependencies or migrations.
+- `scripts/intent-feasibility.ts` now runs through the real search.
+
+### Test results (2026-12-21)
+
+- `pnpm test` with `TEST_DATABASE_URL`: 26 files, 436 tests, all pass.
+- `pnpm build`, `pnpm typecheck`, `pnpm lint`: pass.
+- Built server, by hand: intent 1's own words found a ₹272, 24-minute dosa; the order was stopped
+  at `PREPARING` by killing the server and showed `DELIVERED` with due timestamps after a restart.
+- Docker image builds.
+- A separate review found five misread queries ("nothing spicy", "sweet and sour", "fries",
+  "sugar free", "no butter chicken") and that a changed address text did not end a confirmation.
+  All are fixed and tested, except "no butter chicken", which stays the stricter dairy exclusion.
+
+### Done when
+
+- [x] Integration tests pass for search filters (cuisine, veg, price, rating, ETA, spice,
+      allergens)
+- [x] Closed restaurants are rejected at add, preview and place
+- [x] The full lifecycle reaches `DELIVERED` at `SIM_SPEED=1000`
+- [x] Cancellation rules are tested
+- [x] The event stream receives `order_status` events
+- [x] User A cannot read, change, preview, place, track or cancel user B's cart or orders (REST)
+
+### Intents
+
+17 can be ordered, 12 are refusals or alternatives, 6 are the agent asking, and 5 cannot be met
+(5, 15, 20, 29, 34). The five were checked again dish by dish: nothing of the kind is sold in those
+cities. `INTENT_FEASIBILITY.md` records what an agent should say and offer.
+
+### Carried forward
+
+- **Phase 5:** MCP isolation tests; tell agents to show `alternatives` as alternatives only.
+- **Phase 10:** choose `SIM_SPEED` for production. At the default 10, cancelling is possible for 9
+  seconds after ordering.
+
 ### Next step
 
-Phase 4: commerce services, REST, simulator and SSE, once approved.
+Phase 5: MCP server, once approved.

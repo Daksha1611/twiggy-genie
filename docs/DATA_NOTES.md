@@ -168,6 +168,14 @@ A JSON array of 40 objects:
 | 15, 29 | Delhi, Pune | No biryani restaurant |
 | 20, 34 | Mumbai, Hyderabad | No dessert restaurant |
 
+Checked again before Phase 4, dish by dish and not by restaurant cuisine. The dataset has 46
+distinct dish names (before the size suffix). The five that are desserts (Chocolate Brownie, Fruit
+Custard, Gulab Jamun, Peanut Chikki, Rasmalai) are sold only by Desserts restaurants, in Bengaluru,
+Delhi and Pune. No kulfi, halwa, kheer, ice cream, payasam, rasgulla, jalebi or cheesecake is sold
+anywhere. The five biryanis, paneer and chicken among them, are sold only in Chennai, Hyderabad and
+Mumbai. So 5, 15, 20, 29 and 34 are impossible; `INTENT_FEASIBILITY.md` gives what an agent should
+say and offer for each.
+
 Intents 1, 13 and 27 were listed here while delivery fees and tax were charged. The fees were our
 assumption, and removing them made all three possible.
 

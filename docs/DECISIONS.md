@@ -157,3 +157,44 @@
   there; Phases 4 and 5 must repeat it over REST and MCP. Postgres row-level security, optional in
   the plan, is not added.
 
+
+## Phase 4
+
+### Search
+
+- **Matching is per dish**: its name, its kind (dessert, rice, curry) and its restaurant's cuisine.
+  The data has no dish category, so the kind is read from the name and the cuisine. A gulab jamun
+  sold by a North Indian restaurant is a dessert, and `cuisine=Desserts` means dessert dishes.
+- **Spelling is forgiven** (a typo, plurals, `biriyani`, `panir`, `murgh`), but short words must be
+  exact and the first letter must agree, so "nice" is never read as "rice".
+- **Limits written in the query are applied** ("under 300", "in 30 minutes", "no peanuts",
+  "allergic to soy"), so passing a whole sentence cannot silently drop one.
+- **"no butter chicken" leaves out all dairy.** It could mean chicken without butter, so the
+  stricter reading applies.
+- **Ingredients are not listed**, so "no onion" or "sugar free" is checked in dish names only, and
+  the result says so.
+- **Nothing matching is said outright.** `match` is `none`, `unavailable` gives the reason, and
+  other dishes go in a separate `alternatives` list, so they cannot pass for what was asked. Limits
+  are given up for them one at a time (rating, time, spice, price). Diet, allergies, veg-only and
+  the city never are.
+- **A menu can be read from any city**, marked `delivers_to_you`. Ordering still cannot.
+- **The catalog is cached** for search and menus. Cart, preview and order read the database again.
+
+### Confirmations and orders
+
+- **An id reaching `place_order` is used up**, whether or not the order goes through.
+- **A new preview, or a placed order, ends the user's other unused ids**, so an older summary cannot
+  be ordered by mistake.
+- **A second yes is needed if either the preview or the check at placement calls for one.**
+- **Every cart change, preview and order locks the user's cart row**, so they cannot interleave.
+
+### Time
+
+- **Business time comes from the Phase 2 clock** (search, cart, preview, the check at placement).
+  Confirmation expiry, order timestamps and the simulator use real time from the database, so
+  `CLOCK_OVERRIDE_IST` neither freezes orders nor keeps an id alive.
+- **Each step's time is worked out from `placed_at`**, so a restart records the times that were due.
+- **Tracking and cancelling first bring the order up to date**, so a late tick cannot allow a
+  cancellation after cooking should have started.
+- **`SIM_SPEED` defaults to 10**, as planned. At that speed an order can be cancelled for 9 seconds
+  only, which Phase 10 should weigh when setting the production value.

@@ -43,6 +43,7 @@ describe('cart hash', () => {
     total: 550,
     lat: 18.5,
     lng: 73.8,
+    addressLine: 'Flat 2',
   };
 
   it('does not depend on the order of the lines', () => {
@@ -56,7 +57,8 @@ describe('cart hash', () => {
     ['price', { lines: [{ dishId: 'D0001', qty: 1, unitPrice: 99 }, cart.lines[1]!] }],
     ['dish', { lines: [{ dishId: 'D0003', qty: 1, unitPrice: 100 }, cart.lines[1]!] }],
     ['total', { total: 551 }],
-    ['address', { lat: 18.5001 }],
+    ['location', { lat: 18.5001 }],
+    ['address text', { addressLine: 'Flat 3' }],
   ])('changes with the %s', (_, change) => {
     expect(cartHash({ ...cart, ...change })).not.toBe(cartHash(cart));
   });

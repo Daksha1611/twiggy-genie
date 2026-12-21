@@ -8,10 +8,13 @@ import helmet from 'helmet';
 import { requireMcpToken, requireSession, requireTrustedOrigin } from './auth/middleware.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
+import { createServices, type Services } from './domain/services.js';
 import { errorHandler, sendError } from './http/errors.js';
 import { authRoutes } from './routes/auth.js';
+import { commerceRoutes } from './routes/commerce.js';
 import { evalRoutes } from './routes/eval.js';
 import { profileRoutes } from './routes/profile.js';
+import { streamRoutes } from './routes/stream.js';
 import { tokenRoutes } from './routes/tokens.js';
 
 /** The built web app is copied here by the Dockerfile. */
@@ -34,7 +37,15 @@ function limited({ windowMs, limit }: (typeof RATE_LIMITS)['auth']) {
   });
 }
 
-export function createApp({ db, config }: { db: Db; config: Config }) {
+export function createApp({
+  db,
+  config,
+  services = createServices({ db, config }),
+}: {
+  db: Db;
+  config: Config;
+  services?: Services;
+}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
@@ -63,9 +74,11 @@ export function createApp({ db, config }: { db: Db; config: Config }) {
   api.use(requireTrustedOrigin(config));
 
   const signedIn = requireSession(db, config);
-  api.use('/auth', authRoutes(db, config));
+  api.use('/auth', authRoutes(db, config, services.bus));
   api.use(profileRoutes(db, signedIn));
   api.use('/mcp-tokens', tokenRoutes(db, config, signedIn));
+  api.use(commerceRoutes(services, signedIn));
+  api.use(streamRoutes(services.bus, signedIn));
   api.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'There is no such route.'));
   app.use('/api', api);
 

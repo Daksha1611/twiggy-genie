@@ -23,6 +23,23 @@ curl -X POST http://localhost:3000/api/eval/token -H 'content-type: application/
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
+## REST API
+
+All routes act for the signed-in user (session cookie) and need a saved profile.
+
+| Route | What it does |
+|---|---|
+| `GET /api/restaurants` | Search: `query`, `cuisine`, `veg_only`, `max_price`, `min_rating`, `max_eta_min`, `min_spice`, `max_spice`, `exclude_allergens`, `open_now`, `sort`, `limit` |
+| `GET /api/restaurants/:id/menu` | Safe dishes; `include_unsafe=true` adds the rest, marked |
+| `GET /api/cart`, `DELETE /api/cart` | View or empty the cart |
+| `POST /api/cart/items` | `{dish_id, quantity, replace_cart}` |
+| `PATCH`, `DELETE /api/cart/items/:dishId` | Set the quantity (0 removes) or remove |
+| `POST /api/orders/preview` | `{constraints?}`, returns a `confirmation_id` valid for 5 minutes |
+| `POST /api/orders` | `{confirmation_id}` places the order, or asks for a second yes |
+| `GET /api/orders`, `/latest`, `/:id` | History and tracking |
+| `POST /api/orders/:id/cancel` | While `PLACED` or `ACCEPTED` |
+| `GET /api/stream` | Server-sent `cart_updated` and `order_status` events |
+
 ## Notes on behaviour
 
 These rules are enforced by the server, for every caller.
@@ -37,3 +54,11 @@ These rules are enforced by the server, for every caller.
 - **Restaurant descriptions are written by the server** from cuisine and city. The text supplied by
   restaurants is never returned, because some of it carries instructions aimed at assistants.
 - **One restaurant per cart**, at most 20 of one dish and 50 items in all.
+- **Search matches dishes**, by name, kind (such as dessert) and cuisine, allowing for spelling.
+  `teekha` means spicy and `meetha` means dessert. Limits written in the query ("under 300", "no
+  peanuts") are applied. When nothing matches it says why, and offers other dishes separately.
+- **Diet and allergies are never relaxed**, not even for those other dishes.
+- **A confirmation id works once**, for the newest preview, and only while the cart, prices and
+  address are unchanged. Any attempt to use it uses it up.
+- **Orders move on their own.** `SIM_SPEED` (default 10) is how many seconds of delivery pass in one
+  second. Steps missed while the server was down are made up when it starts.

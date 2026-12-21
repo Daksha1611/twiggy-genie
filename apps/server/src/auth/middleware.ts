@@ -23,7 +23,7 @@ export function requireSession(db: Db, config: Config): RequestHandler {
           .where(and(eq(users.id, session.userId), eq(users.sessionVersion, session.version)))
       : [];
     if (!user) return sendError(res, 401, 'UNAUTHORIZED', 'Sign in first.');
-    res.locals.ctx = { userId: user.id } satisfies Ctx;
+    res.locals.ctx = { userId: user.id, source: 'rest' } satisfies Ctx;
     next();
   };
 }
@@ -59,7 +59,7 @@ export function requireMcpToken(db: Db, config: Config): RequestHandler {
         hint: 'Create a token on the Connect page and send it as "Authorization: Bearer <token>".',
       });
     }
-    res.locals.ctx = { userId } satisfies Ctx;
+    res.locals.ctx = { userId, source: 'mcp' } satisfies Ctx;
     next();
   };
 }

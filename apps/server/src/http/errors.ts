@@ -33,6 +33,11 @@ const DOMAIN_STATUS: Partial<Record<ErrorCode, number>> = {
   CONFIRMATION_NOT_FOUND: 404,
   RESTAURANT_CLOSED: 409,
   CANCEL_NOT_ALLOWED: 409,
+  DIFFERENT_RESTAURANT: 409,
+  PROFILE_REQUIRED: 409,
+  CART_CHANGED: 409,
+  CONFIRMATION_ALREADY_USED: 409,
+  CONFIRMATION_EXPIRED: 409,
 };
 
 export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {

@@ -77,6 +77,17 @@ export async function saveProfile(db: Db, { userId }: Ctx, values: ProfileValues
     .onConflictDoUpdate({ target: profiles.userId, set: { ...values, updatedAt: sql`now()` } });
 }
 
+/** Every rule reads the profile, so nothing is searched, added or ordered without one. */
+export async function requireProfile(db: Db, ctx: Ctx): Promise<ProfileValues> {
+  const profile = await getProfile(db, ctx);
+  if (!profile) {
+    throw new DomainError('PROFILE_REQUIRED', 'Save your profile first.', {
+      hint: 'Set the diet, allergies, city and budget, then try again.',
+    });
+  }
+  return profile;
+}
+
 /** The shape REST and MCP return. */
 export function profileView({ addressLine, ...rest }: ProfileValues) {
   return { ...rest, address_line: addressLine };

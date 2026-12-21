@@ -101,5 +101,23 @@ export const ERROR_CODES = [
   'UNKNOWN_ALLERGEN',
   'UNKNOWN_CITY',
   'LOCATION_OUTSIDE_CITY',
+  'PROFILE_REQUIRED',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export const SEARCH_SORTS = ['relevance', 'rating', 'eta', 'price'] as const;
+export type SearchSort = (typeof SEARCH_SORTS)[number];
+export const DEFAULT_SEARCH_LIMIT = 8;
+export const MAX_SEARCH_LIMIT = 20;
+
+/** Why a search found nothing that matches. */
+export const UNAVAILABLE_REASONS = [
+  'NOT_SOLD_IN_CITY',
+  'NONE_SAFE_FOR_YOU',
+  'CLOSED_NOW',
+  'FILTERED_OUT',
+] as const;
+export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
+
+/** How long a confirmation id stays usable. */
+export const CONFIRMATION_TTL_MIN = 5;

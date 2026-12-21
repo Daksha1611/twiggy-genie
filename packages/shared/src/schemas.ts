@@ -3,7 +3,18 @@
  * above all) fails validation instead of travelling with the rest.
  */
 import { z } from 'zod';
-import { ALLERGENS, DIET_CLASSES, DIETS, RECONFIRM_REASONS, UNSAFE_REASONS } from './constants.js';
+import {
+  ALLERGENS,
+  DEFAULT_SEARCH_LIMIT,
+  DIET_CLASSES,
+  DIETS,
+  MAX_SEARCH_LIMIT,
+  ORDER_STATUSES,
+  RECONFIRM_REASONS,
+  SEARCH_SORTS,
+  UNAVAILABLE_REASONS,
+  UNSAFE_REASONS,
+} from './constants.js';
 
 const rupees = z.number().int().nonnegative();
 const minutes = z.number().int().nonnegative();
@@ -119,6 +130,123 @@ export const closedDetailsSchema = z.strictObject({
 });
 export type ClosedDetails = z.infer<typeof closedDetailsSchema>;
 
+/* Search and menus. */
+
+export const searchDishSchema = z.strictObject({ ...dishViewSchema.shape, eta_min: minutes });
+export type SearchDish = z.infer<typeof searchDishSchema>;
+
+export const searchRestaurantSchema = z.strictObject({
+  ...restaurantViewSchema.shape,
+  distance_km: z.number().nonnegative(),
+  /** For the quickest of the matching dishes. */
+  eta_min: minutes,
+  eta_breakdown: etaBreakdownSchema,
+  matching_dishes: z.array(searchDishSchema),
+  matching_count: z.number().int().nonnegative(),
+});
+export type SearchRestaurant = z.infer<typeof searchRestaurantSchema>;
+
+export const searchResultSchema = z.strictObject({
+  city: z.string(),
+  /** `none`: nothing matches, and `alternatives` holds other things the user could have. */
+  match: z.enum(['exact', 'none']),
+  restaurants: z.array(searchRestaurantSchema),
+  alternatives: z.array(searchRestaurantSchema),
+  unavailable: z
+    .strictObject({
+      reason: z.enum(UNAVAILABLE_REASONS),
+      message: z.string(),
+      /** Limits the alternatives do not keep. Diet and allergies are never among them. */
+      relaxed: z.array(z.string()),
+    })
+    .nullable(),
+  applied_filters: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+  ),
+  profile_filters: z.strictObject({ diet: z.enum(DIETS), allergens: z.array(z.enum(ALLERGENS)) }),
+  note: z.string(),
+});
+export type SearchResult = z.infer<typeof searchResultSchema>;
+
+export const menuViewSchema = z.strictObject({
+  restaurant: restaurantViewSchema,
+  /** False for a restaurant in another city: it can be read but not ordered from. */
+  delivers_to_you: z.boolean(),
+  dishes: z.array(dishViewSchema),
+});
+export type MenuView = z.infer<typeof menuViewSchema>;
+
+/* Carts and orders. */
+
+export const cartViewSchema = z.strictObject({
+  restaurant: restaurantViewSchema.nullable(),
+  items: z.array(cartLineViewSchema),
+  subtotal: rupees,
+  delivery_fee: rupees,
+  taxes: rupees,
+  total: rupees,
+  eta_min: minutes.nullable(),
+  eta_breakdown: etaBreakdownSchema.nullable(),
+  is_open: z.boolean().nullable(),
+  /** Anything that would stop this cart from being ordered, or needs a second yes. */
+  warnings: z.array(z.string()),
+});
+export type CartView = z.infer<typeof cartViewSchema>;
+
+const timestampText = z.iso.datetime();
+
+export const previewViewSchema = z.strictObject({
+  confirmation_id: z.string(),
+  expires_at: timestampText,
+  ...quoteViewSchema.shape,
+  next_step: z.string(),
+});
+export type PreviewView = z.infer<typeof previewViewSchema>;
+
+export const orderViewSchema = z.strictObject({
+  order_id: z.string(),
+  status: z.enum(ORDER_STATUSES),
+  restaurant: z.strictObject({ id: z.string(), name: z.string() }),
+  items: z.array(
+    z.strictObject({
+      dish_id: z.string(),
+      name: z.string(),
+      qty: z.number().int().positive(),
+      unit_price: rupees,
+      line_total: rupees,
+    }),
+  ),
+  subtotal: rupees,
+  delivery_fee: rupees,
+  taxes: rupees,
+  total: rupees,
+  eta_min: minutes,
+  placed_at: timestampText,
+});
+export type OrderView = z.infer<typeof orderViewSchema>;
+
+export const trackViewSchema = z.strictObject({
+  ...orderViewSchema.shape,
+  timeline: z.array(z.strictObject({ status: z.enum(ORDER_STATUSES), at: timestampText })),
+  /** In the order's own minutes; 0 once delivered, null once cancelled. */
+  eta_remaining_min: minutes.nullable(),
+});
+export type TrackView = z.infer<typeof trackViewSchema>;
+
+export const placeResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('PLACED'), order: orderViewSchema }),
+  z.strictObject({
+    status: z.literal('RECONFIRM_REQUIRED'),
+    confirmation_id: z.string(),
+    expires_at: timestampText,
+    total: rupees,
+    reasons: z.array(z.enum(RECONFIRM_REASONS)),
+    message: z.string(),
+  }),
+]);
+export type PlaceResult = z.infer<typeof placeResultSchema>;
+
 /* Request bodies. */
 
 /** The database cannot store NUL, and no field needs control characters beyond line breaks. */
@@ -174,3 +302,57 @@ export const evalTokenSchema = z.object({
 });
 
 export const createTokenSchema = z.strictObject({ label: text(60).default('') });
+
+/** A query string gives text; a JSON body or a tool call gives the real type. */
+const flag = z.preprocess(
+  (value) => (value === 'true' ? true : value === 'false' ? false : value),
+  z.boolean(),
+);
+const numeric = (schema: z.ZodNumber) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() !== '' ? Number(value) : value),
+    schema,
+  );
+const names = z.preprocess(
+  (value) => (typeof value === 'string' ? value.split(',').filter((v) => v.trim()) : value),
+  allergenNames,
+);
+const spice = numeric(z.number().int().min(0).max(5));
+
+export const searchParamsSchema = z.strictObject({
+  query: text(300).optional(),
+  cuisine: text(40).optional(),
+  veg_only: flag.optional(),
+  max_price: numeric(z.number().positive()).optional(),
+  min_rating: numeric(z.number().min(0).max(5)).optional(),
+  max_eta_min: numeric(z.number().positive()).optional(),
+  min_spice: spice.optional(),
+  max_spice: spice.optional(),
+  exclude_allergens: names.optional(),
+  open_now: flag.default(true),
+  sort: z.enum(SEARCH_SORTS).default('relevance'),
+  limit: numeric(z.number().int().min(1).max(MAX_SEARCH_LIMIT)).default(DEFAULT_SEARCH_LIMIT),
+});
+export type SearchParams = z.input<typeof searchParamsSchema>;
+
+export const menuParamsSchema = z.strictObject({ include_unsafe: flag.default(false) });
+
+const id = text(100).min(1);
+/** Any whole number is read here; the cart rules say what is too many. */
+const quantity = z.number().int().min(-1000).max(1000);
+
+export const addToCartSchema = z.strictObject({
+  dish_id: id,
+  quantity: quantity.default(1),
+  replace_cart: z.boolean().default(false),
+});
+
+/** 0 takes the dish out. */
+export const updateCartItemSchema = z.strictObject({ quantity: quantity.min(0) });
+
+export const previewSchema = z.strictObject({ constraints: orderConstraintsSchema.optional() });
+
+/** A missing id is refused by the order rules, which also record the attempt. */
+export const placeOrderSchema = z.strictObject({ confirmation_id: text(100).optional() });
+
+export const cancelOrderSchema = z.strictObject({ reason: text(200).default('') });

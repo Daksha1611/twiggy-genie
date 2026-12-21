@@ -59,11 +59,14 @@ export async function checkLogin(
 }
 
 /** Ends every session of this user, if the one asking is still current. */
-export async function endSessions(db: Db, userId: string, version: number): Promise<void> {
-  await db
+/** True when the cookie was current, so it ended something. */
+export async function endSessions(db: Db, userId: string, version: number): Promise<boolean> {
+  const ended = await db
     .update(users)
     .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
-    .where(and(eq(users.id, userId), eq(users.sessionVersion, version)));
+    .where(and(eq(users.id, userId), eq(users.sessionVersion, version)))
+    .returning({ id: users.id });
+  return ended.length > 0;
 }
 
 /** A throwaway user with this profile, and a token for it. Nobody can sign in as it. */

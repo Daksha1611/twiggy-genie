@@ -3,7 +3,7 @@
  * filters by it, so another user's id behaves exactly like one that does not exist. Services use
  * these rather than querying the tables themselves.
  */
-import type { OrderStatus } from '@twiggy/shared';
+import type { AuditSource, OrderStatus } from '@twiggy/shared';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { cartItems, carts, confirmations, orderEvents, orders } from '../db/schema.js';
@@ -11,7 +11,13 @@ import { DomainError } from './errors.js';
 
 export interface Ctx {
   userId: string;
+  /** Who is calling, for the audit log. */
+  source?: AuditSource;
 }
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+/** A connection or a transaction. */
+export type Queries = Db | Tx;
 
 const CANCELLABLE: OrderStatus[] = ['PLACED', 'ACCEPTED'];
 
@@ -134,4 +140,121 @@ export async function consumeConfirmation(db: Pick<Db, 'update'>, { userId }: Ct
     )
     .returning();
   return row ?? null;
+}
+
+/**
+ * The caller's cart row, made if need be and locked until the transaction ends. Every change of a
+ * cart, and every preview and order, takes this lock first, so they cannot interleave.
+ */
+export async function lockCart(tx: Tx, { userId }: Ctx) {
+  await tx.insert(carts).values({ userId }).onConflictDoNothing({ target: carts.userId });
+  const [cart] = await tx.select().from(carts).where(eq(carts.userId, userId)).for('update');
+  return cart!;
+}
+
+export function cartItemsOf(db: Queries, { userId }: Ctx) {
+  return db
+    .select({ dishId: cartItems.dishId, qty: cartItems.qty })
+    .from(cartItems)
+    .innerJoin(carts, eq(cartItems.cartId, carts.id))
+    .where(eq(carts.userId, userId))
+    .orderBy(cartItems.dishId);
+}
+
+/** Replaces what the caller's cart holds. Take the lock with `lockCart` first. */
+export async function writeCart(
+  tx: Tx,
+  { userId }: Ctx,
+  restaurantId: string | null,
+  items: readonly { dishId: string; qty: number }[],
+): Promise<void> {
+  const [cart] = await tx
+    .update(carts)
+    .set({
+      restaurantId: items.length ? restaurantId : null,
+      version: sql`${carts.version} + 1`,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(carts.userId, userId))
+    .returning({ id: carts.id });
+  await tx.delete(cartItems).where(eq(cartItems.cartId, cart!.id));
+  if (items.length) {
+    await tx.insert(cartItems).values(items.map((item) => ({ cartId: cart!.id, ...item })));
+  }
+}
+
+/** Ends every unused confirmation of the caller, so only the newest preview can be acted on. */
+export async function expireConfirmations(tx: Queries, { userId }: Ctx): Promise<void> {
+  await tx
+    .update(confirmations)
+    .set({ expiresAt: sql`to_timestamp(0)` })
+    .where(and(eq(confirmations.userId, userId), isNull(confirmations.usedAt)));
+}
+
+export async function createConfirmation(
+  tx: Queries,
+  { userId }: Ctx,
+  values: Omit<typeof confirmations.$inferInsert, 'userId' | 'expiresAt' | 'usedAt'>,
+  minutes: number,
+) {
+  const [row] = await tx
+    .insert(confirmations)
+    .values({ ...values, userId, expiresAt: sql`now() + make_interval(mins => ${minutes})` })
+    .returning();
+  return row!;
+}
+
+export async function createOrder(
+  tx: Queries,
+  { userId }: Ctx,
+  values: Omit<typeof orders.$inferInsert, 'userId' | 'status'>,
+) {
+  const [order] = await tx
+    .insert(orders)
+    .values({ ...values, userId, status: 'PLACED' })
+    .returning();
+  await tx
+    .insert(orderEvents)
+    .values({ orderId: order!.id, status: 'PLACED', at: order!.placedAt });
+  return order!;
+}
+
+export function orderTimeline(db: Queries, { userId }: Ctx, orderId: string) {
+  return db
+    .select({ status: orderEvents.status, at: orderEvents.at })
+    .from(orderEvents)
+    .innerJoin(orders, eq(orderEvents.orderId, orders.id))
+    .where(and(eq(orders.id, orderId), eq(orders.userId, userId)))
+    .orderBy(orderEvents.id);
+}
+
+/**
+ * Moves an order on by one step, only if it is still where the caller last saw it, so a restart,
+ * a second worker or a cancellation cannot make it happen twice.
+ */
+export async function moveOrder(
+  db: Db,
+  { userId }: Ctx,
+  orderId: string,
+  step: { from: OrderStatus; to: OrderStatus; at: Date },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const moved = await tx
+      .update(orders)
+      .set({ status: step.to, ...(step.to === 'DELIVERED' ? { deliveredAt: step.at } : {}) })
+      .where(and(eq(orders.id, orderId), eq(orders.userId, userId), eq(orders.status, step.from)))
+      .returning({ id: orders.id });
+    if (moved.length === 0) return false;
+    await tx.insert(orderEvents).values({ orderId, status: step.to, at: step.at });
+    return true;
+  });
+}
+
+/** For the simulator, which serves every user: the orders still on their way. */
+export function ordersInProgress(db: Queries) {
+  return db
+    .select()
+    .from(orders)
+    .where(inArray(orders.status, ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY']))
+    .orderBy(orders.placedAt);
 }

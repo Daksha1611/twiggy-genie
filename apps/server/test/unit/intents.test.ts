@@ -22,6 +22,16 @@ describe('sample intents at 16:00 IST', () => {
     }
   });
 
+  it('says what an agent should do for each of them', () => {
+    const cannot = results.filter((r) => r.verdict === 'no');
+    for (const { id, fallback } of cannot) {
+      expect(fallback!.say, `intent ${id}`).toMatch(/^Nothing matching ".+" is sold in \w+\.$/);
+      expect(fallback!.offer, `intent ${id}`).toMatch(/\(R\d+, D\d+\): ₹\d+/);
+    }
+    // The bulk order still reaches the second confirmation it is testing.
+    expect(cannot.find((r) => r.id === 5)!.fallback!.offer).toContain('ABOVE_2000');
+  });
+
   it('can order for the intents that delivery fees and tax used to block', () => {
     expect(ids('order')).toEqual(expect.arrayContaining([1, 13, 27]));
   });
