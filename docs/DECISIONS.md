@@ -11,3 +11,5 @@
 - **`@twiggy/shared` is consumed as built output**, so `pnpm test` builds it first.
 - **One root Vitest run** covers all packages; `pnpm --filter server test:unit` runs server unit tests.
 - **Docker Compose Postgres is optional.** Set `DB_PORT` if 5432 is already taken on your machine.
+- **Naming compatible MCP clients is allowed** in `README.md` and `docs/MCP_CLIENT_PROOF.md`, as
+  product documentation.
