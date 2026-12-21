@@ -379,10 +379,57 @@ describe('“no” a dish against “no” an allergen', () => {
     ['peanut and soy allergy', ['peanut', 'soy']],
     ["I'm allergic to nuts", ['peanut', 'tree_nut']],
     ['no cashew', ['tree_nut']],
+    ['no fried peanuts', ['peanut']],
+    ['no added peanuts', ['peanut']],
+    ['no roasted peanuts please', ['peanut']],
+    ['no mixed nuts', ['peanut', 'tree_nut']],
+    ['no more peanuts', ['peanut']],
+    ['no traces of peanut', ['peanut']],
+    ['without any peanuts', ['peanut']],
+    ['without the eggs', ['egg']],
+    ['i cant eat peanuts', ['peanut']],
+    ["I can't have dairy", ['dairy']],
+    ['i can not eat gluten', ['gluten']],
+    ['I cannot take soy', ['soy']],
+    ['i dont want peanuts', ['peanut']],
+    ['I do not want peanuts', ['peanut']],
+    ['dont add peanuts', ['peanut']],
+    ['my allergies are peanuts', ['peanut']],
+    ['my peanut allergy is severe', ['peanut']],
+    ['allergic: peanuts', ['peanut']],
+    ['allergies: peanut, sesame', ['peanut', 'sesame']],
+    ['allergic to treenut', ['tree_nut']],
+    ['allergic to crustaceans', ['shellfish']],
   ])('reads %s as an allergen exclusion', (query, allergens) => {
     const parsed = parseQuery(query);
     expect([...parsed.excludeAllergens].sort()).toEqual(allergens);
     expect(parsed.terms.filter((term) => term !== 'dosa')).toEqual([]);
+  });
+
+  it('keeps an allergy that runs into a dish name', () => {
+    expect(
+      parseQuery('allergic to peanuts and cashew kheer', [['cashew', 'kheer']]).excludeAllergens,
+    ).toEqual(['peanut', 'tree_nut']);
+    expect(
+      parseQuery('allergic to milk and egg curry', [['egg', 'curry']]).excludeAllergens,
+    ).toEqual(['dairy', 'egg']);
+    expect(parseQuery('no egg', [['egg']])).toMatchObject({
+      excludeAllergens: ['egg'],
+      withoutDishes: [],
+    });
+  });
+
+  it('never searches for something the user is allergic to', () => {
+    expect(parseQuery('I am allergic to kiwi')).toMatchObject({ terms: [], without: ['kiwi'] });
+    expect(parseQuery('allergic to kiwi and peanuts')).toMatchObject({
+      terms: [],
+      without: ['kiwi'],
+      excludeAllergens: ['peanut'],
+    });
+    expect(parseQuery('allergic to peanuts and spicy food')).toMatchObject({
+      minSpice: 3,
+      without: [],
+    });
   });
 
   it('excludes every dish with the allergen once it is named', () => {

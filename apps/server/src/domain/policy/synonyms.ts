@@ -5,6 +5,7 @@ export const ALLERGEN_SYNONYMS: Record<Allergen, readonly string[]> = {
   peanut: ['peanut', 'groundnut', 'moongphali', 'mungfali', 'peanut oil', 'satay'],
   tree_nut: [
     'tree nut',
+    'treenut',
     'cashew',
     'kaju',
     'almond',
@@ -184,6 +185,7 @@ export const ALLERGEN_SYNONYMS: Record<Allergen, readonly string[]> = {
   shellfish: [
     'shellfish',
     'shell fish',
+    'crustacean',
     'prawn',
     'shrimp',
     'crab',

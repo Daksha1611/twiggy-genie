@@ -222,6 +222,8 @@
   "allergic to", "intolerant", "allergy" or "free", any word for an allergen counts.
 - A dish name is left out wherever it appears as whole words in a name, so "no butter chicken" also
   leaves out "Butter Chicken (Large)". Only "or" and "nor" carry a "no" on to a second dish.
+- "I can't eat", "don't add" and the like read as "no", and "allergies:" or "my allergies are" as
+  "allergic to". Something after "allergic to" that is no known allergen is left out by name.
 - The same pass fixed misreadings: "lactose intolerant" excluded nothing, "peanut and soy allergy"
   dropped peanut, and "I'm" or "I have" became required search words.
 

@@ -50,6 +50,18 @@ const CONNECTORS = new Set(['and', 'or']);
 /** Only "or" carries "no" on to a second dish: "no butter chicken and naan" may well want naan. */
 const DISH_CONNECTORS = new Set(['or', 'nor']);
 const INTOLERANT = new Set(['intolerant', 'intolerance']);
+/** May stand between "no" and the allergen: "no fried peanuts", "without any eggs". */
+const FILLERS = new Set([
+  ...['any', 'the', 'a', 'an', 'my', 'of', 'kind', 'sort', 'trace', 'please'],
+  ...['added', 'more', 'extra', 'fried', 'roasted', 'mixed', 'crushed', 'raw', 'chopped'],
+  ...['whole', 'salted'],
+]);
+/** "I can't eat peanuts" and "do not add egg" say "no". */
+const REFUSALS =
+  /\b(?:can[’' ]?t|cannot|can not|don[’' ]?t|do not|never)\s+(?:eat|have|want|add|take|tolerate|include|use)\b/g;
+/** "my allergies are peanuts" and "allergic: peanuts" say "allergic to". */
+const ALLERGY_HEADING =
+  /\b(allerg(?:y|ies|ic)|intoleran(?:t|ce))\s*(?::|\bare\b|\bis\b|\bincludes?\b)/g;
 
 /**
  * The words that exclude an allergen after a bare "no" or "without": the allergen's own name, and
@@ -61,7 +73,18 @@ const EXPLICIT_ALLERGEN_WORDS = new Set([
   ...['dairy', 'lactose', 'milk', 'gluten', 'wheat', 'soy', 'soya', 'soybean', 'egg', 'anda'],
   ...['shellfish', 'shell fish', 'seafood', 'fish', 'sesame', 'til', 'mustard', 'sarson'],
   ...['peanut', 'groundnut', 'moongphali', 'mungfali', 'nut', 'tree nut', 'pine nut'],
-  ...['brazil nut', 'cashew', 'kaju', 'almond', 'badam', 'pista', 'pistachio', 'walnut'],
+  ...[
+    'brazil nut',
+    'treenut',
+    'crustacean',
+    'cashew',
+    'kaju',
+    'almond',
+    'badam',
+    'pista',
+    'pistachio',
+    'walnut',
+  ],
   ...['akhrot', 'hazelnut', 'pecan', 'macadamia', 'chestnut'],
 ]);
 
@@ -98,6 +121,7 @@ export function parseQuery(
   if (eta !== undefined && eta > 0) parsed.maxEtaMin = eta;
   const price = take(PRICE);
   if (price !== undefined && price > 0) parsed.maxPrice = price;
+  text = text.replace(REFUSALS, ' no ').replace(ALLERGY_HEADING, '$1 to ');
 
   // A dish name is never read across punctuation: "no egg, fried rice" is not "no egg fried rice".
   const words: string[] = [];
@@ -161,6 +185,42 @@ export function parseQuery(
     return first;
   };
 
+  /**
+   * After "allergic to": every item of the list. One we do not know is still left out by name,
+   * so that "allergic to kiwi" never becomes a search for kiwi.
+   */
+  const allergyList = (from: number, named: boolean) => {
+    let at = from;
+    let unknownAllowed = !named;
+    for (let first = true; at < words.length; first = false) {
+      while (FILLERS.has(words[at] ?? '')) at += 1;
+      // "... and cashew kheer": a dish, but the allergen in its name was still said.
+      if (!first && dishAt(at) > 1) {
+        const word = words[at]!;
+        if (EXPLICIT_ALLERGEN_WORDS.has(word)) {
+          for (const allergen of allergensNamed([word])) exclude.add(allergen);
+        }
+        return;
+      }
+      let length = allergenAt(at, false);
+      if (length > 0) unknownAllowed = false;
+      else {
+        const word = words[at];
+        if (word === undefined || STOP_WORDS.has(word)) return;
+        // "my peanut allergy is severe": a remark, neither a food nor a dish to look for.
+        if (named && first) used.add(at);
+        if (!unknownAllowed) return;
+        parsed.without.push(word);
+        used.add(at);
+        length = 1;
+      }
+      at += length;
+      // Allergens may follow a comma; another unknown food needs an "and".
+      if (CONNECTORS.has(words[at] ?? '')) at += 1;
+      else unknownAllowed = false;
+    }
+  };
+
   /** "a peanut allergy", "peanut and soy free": the words before `end` that name allergens. */
   const allergensBefore = (end: number): boolean => {
     let at = end - 1;
@@ -185,11 +245,14 @@ export function parseQuery(
     const allergicTo =
       (word === 'allergic' || word === 'allergy' || INTOLERANT.has(word)) && words[i + 1] === 'to';
     if (allergicTo) {
-      allergenList(i + 2, false);
+      // "my peanut allergy is severe": the allergen came first.
+      const named = i > 0 && allergensBefore(i);
+      allergyList(i + 2, named);
     } else if (NEGATORS.has(word)) {
       let at = i + 1;
       let length = dishAt(at);
-      if (length > 0) {
+      // A dish called only "Egg" does not turn "no egg" away from the allergen.
+      if (length > 1 || (length === 1 && !EXPLICIT_ALLERGEN_WORDS.has(words[at]!))) {
         // "no butter chicken or dal makhani"
         while (length > 0) {
           parsed.withoutDishes.push(words.slice(at, at + length).join(' '));
@@ -199,6 +262,14 @@ export function parseQuery(
           if (length > 0) at += 1;
         }
       } else if (allergenList(at, true) === 0) {
+        let past = at;
+        while (FILLERS.has(words[past] ?? '') && clauseOf[past] === clauseOf[at]) past += 1;
+        if (past > at && allergenList(past, true) > 0) {
+          for (let filler = at; filler < past; filler++) used.add(filler);
+          continue;
+        }
+        // "no added sugar" is about sugar.
+        if (words[at] === 'added') used.add(at++);
         const next = words[at];
         if (next !== undefined && !STOP_WORDS.has(next)) {
           // "no non veg" asks for vegetarian food, not for names without the word.
