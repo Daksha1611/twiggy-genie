@@ -9,6 +9,8 @@ import { createCatalog } from './catalog.service.js';
 import { createClock, type Clock } from './clock.js';
 import { createPreviews } from './confirmation.service.js';
 import { createOrders } from './order.service.js';
+import { requireProfile } from './profile.service.js';
+import type { Ctx } from './userData.js';
 
 export function createServices({
   db,
@@ -34,6 +36,7 @@ export function createServices({
     audit,
     catalog,
     simulator,
+    profile: (ctx: Ctx) => requireProfile(db, ctx),
     carts: createCarts({ db, clock, catalog, audit, bus }),
     preview: createPreviews({ db, clock, catalog, audit }),
     orders: createOrders({ db, clock, catalog, audit, bus, simulator }),

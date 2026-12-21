@@ -231,6 +231,8 @@ export type OrderView = z.infer<typeof orderViewSchema>;
 export const trackViewSchema = z.strictObject({
   ...orderViewSchema.shape,
   timeline: z.array(z.strictObject({ status: z.enum(ORDER_STATUSES), at: timestampText })),
+  /** True while cancel_order would still work. */
+  can_cancel: z.boolean(),
   /** Cooking and travel left, in the order's own minutes; 0 once delivered, null once cancelled. */
   eta_remaining_min: minutes.nullable(),
 });
@@ -256,15 +258,60 @@ export const placeResultSchema = z.discriminatedUnion('status', [
 ]);
 export type PlaceResult = z.infer<typeof placeResultSchema>;
 
+/* Shapes only the MCP tools return. */
+
+export const profileOutputSchema = z.strictObject({
+  diet: z.enum(DIETS),
+  allergens: z.array(z.enum(ALLERGENS)),
+  budget: rupees,
+  city: z.string(),
+  /** As the user typed it; empty when only the city is known. */
+  address: z.string(),
+});
+export type ProfileOutput = z.infer<typeof profileOutputSchema>;
+
+export const cartResultSchema = z.strictObject({ cart: cartViewSchema });
+
+/**
+ * `placeResultSchema` as one object, which MCP requires of an output schema. `order` comes with
+ * PLACED; the other optional fields come with RECONFIRM_REQUIRED.
+ */
+export const placeOutputSchema = z.strictObject({
+  status: z.enum(['PLACED', 'RECONFIRM_REQUIRED']),
+  message: z.string(),
+  order: orderViewSchema.optional(),
+  confirmation_id: z.string().optional(),
+  expires_at: timestampText.optional(),
+  total: rupees.optional(),
+  reasons: z.array(z.enum(RECONFIRM_REASONS)).optional(),
+});
+export type PlaceOutput = z.infer<typeof placeOutputSchema>;
+
+export const orderHistorySchema = z.strictObject({ orders: z.array(orderViewSchema) });
+
+/** What a failed tool call says, as JSON in its text block. */
+export const toolErrorSchema = z.strictObject({
+  error: z.strictObject({
+    code: z.string(),
+    message: z.string(),
+    hint: z.string(),
+    details: z.record(z.string(), z.unknown()),
+  }),
+});
+export type ToolError = z.infer<typeof toolErrorSchema>;
+
 /* Request bodies. */
 
-/** The database cannot store NUL, and no field needs control characters beyond line breaks. */
-const text = (max: number) =>
+/**
+ * The database cannot store NUL, and no field needs control characters beyond line breaks. Checked
+ * in code, not as a JSON-schema pattern: `\p{…}` is not understood by every MCP client.
+ */
+export const text = (max: number) =>
   z
     .string()
     .trim()
     .max(max)
-    .regex(/^(?:\P{Cc}|[\t\n\r])*$/u, 'Control characters are not allowed.');
+    .refine((v) => /^(?:\P{Cc}|[\t\n\r])*$/u.test(v), 'Control characters are not allowed.');
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 /** Diets are accepted in any case. */

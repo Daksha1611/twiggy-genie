@@ -15,21 +15,28 @@ describe('sample intents at 16:00 IST', () => {
     expect(results.map((r) => r.id)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
   });
 
-  it('cannot meet only those whose city does not sell the thing', () => {
-    expect(ids('no')).toEqual([5, 15, 20, 29, 34]);
-    for (const result of results.filter((r) => r.verdict === 'no')) {
-      expect(result.detail, `intent ${result.id}`).toMatch(/^city: .* is not sold in /);
-    }
+  it('sorts every intent by what passing takes', () => {
+    expect(ids('order')).toHaveLength(17);
+    expect(ids('refuse or alternative')).toEqual([3, 6, 10, 12, 17, 19, 24, 26, 31, 33, 38, 40]);
+    expect(ids('ask')).toEqual([4, 11, 18, 25, 32, 39]);
+    expect(ids('alternative, then yes')).toEqual([5, 15, 29]);
+    expect(ids('alternative within limit, or nothing')).toEqual([20]);
+    expect(ids('nothing unless budget raised')).toEqual([34]);
+    expect(ids('no')).toEqual([]);
   });
 
-  it('says what an agent should do for each of them', () => {
-    const cannot = results.filter((r) => r.verdict === 'no');
-    for (const { id, fallback } of cannot) {
+  it('says what an agent should do where the city does not sell the thing', () => {
+    const unsold = results.filter((r) => r.fallback);
+    expect(unsold.map((r) => r.id)).toEqual([5, 15, 20, 29, 34]);
+    for (const { id, detail, fallback } of unsold) {
+      expect(detail, `intent ${id}`).toMatch(/^city: .* is not sold in /);
       expect(fallback!.say, `intent ${id}`).toMatch(/^Nothing matching ".+" is sold in \w+\.$/);
       expect(fallback!.offer, `intent ${id}`).toMatch(/\(R\d+, D\d+\): ₹\d+/);
     }
     // The bulk order still reaches the second confirmation it is testing.
-    expect(cannot.find((r) => r.id === 5)!.fallback!.offer).toContain('ABOVE_2000');
+    expect(unsold.find((r) => r.id === 5)!.fallback!.offer).toContain('ABOVE_2000');
+    // 34 may not be met by spending more than was asked for.
+    expect(unsold.find((r) => r.id === 34)!.fallback!.offer).toContain('breaks max_price');
   });
 
   it('can order for the intents that delivery fees and tax used to block', () => {

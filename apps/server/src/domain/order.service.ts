@@ -231,7 +231,7 @@ export function createOrders(deps: {
         expires_at: second.expiresAt.toISOString(),
         total: second.total,
         reasons,
-        message: `This order is ₹${second.total}, ${why}. Ask the user to confirm again, then call place_order with this new id.`,
+        message: `Nothing has been ordered yet. This order is ₹${second.total}, ${why}. Ask the user to confirm again, then call place_order with this new id.`,
       };
     }
     const { order } = outcome;
@@ -259,10 +259,14 @@ export function createOrders(deps: {
     async track(ctx: Ctx, orderId?: string): Promise<TrackView> {
       const order = await current(ctx, orderId);
       const timeline = await orderTimeline(db, ctx, order.id);
+      const now = await databaseNow(db);
       return {
         ...(await orderView(order)),
         timeline: timeline.map((e) => ({ status: e.status, at: e.at.toISOString() })),
-        eta_remaining_min: minutesLeft(order, await databaseNow(db), simulator.timing),
+        can_cancel:
+          (order.status === 'PLACED' || order.status === 'ACCEPTED') &&
+          now < cancellableUntil(order.placedAt, simulator.timing),
+        eta_remaining_min: minutesLeft(order, now, simulator.timing),
       };
     },
 

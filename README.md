@@ -12,7 +12,10 @@ docker compose up -d --wait db
 pnpm i
 pnpm db:reset && pnpm db:seed
 pnpm test
+pnpm --filter @twiggy/server dev    # http://localhost:3000
 ```
+
+The database tests run only when `TEST_DATABASE_URL` is set (see `.env.example`).
 
 ## Get a test token
 
@@ -22,6 +25,83 @@ With `ENABLE_EVAL_TOKEN=true`:
 curl -X POST http://localhost:3000/api/eval/token -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
+
+## Connect an MCP client
+
+The server is at `/mcp` (Streamable HTTP, stateless). Every request needs
+`Authorization: Bearer <token>`; the token decides which user is served. Step-by-step proof with
+expected results: [`docs/MCP_CLIENT_PROOF.md`](docs/MCP_CLIENT_PROOF.md).
+
+**MCP Inspector**
+
+```
+npx @modelcontextprotocol/inspector@2.20.0 --server-url http://localhost:3000/mcp \
+  --transport http --header "Authorization: Bearer <token>"
+```
+
+**Claude Code CLI**
+
+```
+claude mcp add --transport http twiggy http://localhost:3000/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+**Cursor** (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project; written from Cursor's docs,
+not tried here)
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "http://localhost:3000/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+**Claude Desktop** (`claude_desktop_config.json`, through the `mcp-remote` bridge; written from its
+README, not tried here)
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://localhost:3000/mcp",
+        "--transport",
+        "http-only",
+        "--header",
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": { "AUTH_HEADER": "Bearer <token>" }
+    }
+  }
+}
+```
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Open restaurants with dishes safe for the user; understands "something teekha under 300" |
+| `get_menu` | A restaurant's safe dishes; `include_unsafe` adds the rest, marked |
+| `add_to_cart` | Add a dish (one restaurant per cart) |
+| `view_cart` | The cart with total, ETA and warnings |
+| `preview_order` | Final summary and safety checks; returns a `confirmation_id` valid for 5 minutes |
+| `place_order` | Place the previewed order; above ₹2,000 or the budget it asks for a second yes |
+| `track_order` | Status, timeline, `can_cancel` and time left |
+| `cancel_order` | Cancel before `cancellable_until` |
+| `get_profile` | Diet, allergies, budget, city and address |
+| `update_cart_item`, `remove_from_cart`, `clear_cart` | Edit the cart |
+| `get_order_history` | Past orders, newest first |
+
+Each tool has typed input and output schemas and returns `structuredContent` plus the same JSON as
+text. A refusal has `isError: true` and `{"error": {"code", "message", "hint", "details"}}`.
+An argument a tool does not know is refused, not ignored.
 
 ## REST API
 

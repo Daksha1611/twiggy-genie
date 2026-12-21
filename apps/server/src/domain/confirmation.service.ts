@@ -85,7 +85,9 @@ export function createPreviews(deps: { db: Db; clock: Clock; catalog: Catalog; a
         expires_at: row.expiresAt.toISOString(),
         ...quoteView(quote, now),
         next_step:
-          'Show this summary to the user and get an explicit yes before calling place_order.',
+          quote.reconfirmReasons.length > 0
+            ? 'This total needs two confirmations. Show the summary and get an explicit yes, then call place_order. It will order nothing and return RECONFIRM_REQUIRED with a new confirmation_id: ask the user again, and only after a second yes call place_order with the new id.'
+            : 'Show this summary to the user and get an explicit yes before calling place_order.',
       };
     } catch (error) {
       await audit.refusal(ctx, error);

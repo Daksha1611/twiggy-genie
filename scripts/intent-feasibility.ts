@@ -1,7 +1,8 @@
 /**
  * Can the server produce what each sample intent expects? Sends each request's own words to the
  * real search, checks what comes back against the real order rules, with the clock held at 16:00
- * IST, from the city centre, as an eval user would be.
+ * IST, from the city centre, as an eval user would be. What counts as meeting an intent is defined
+ * in docs/EVAL_CHECKS.md.
  *
  *   pnpm intents:feasibility        writes docs/INTENT_FEASIBILITY.md
  */
@@ -67,7 +68,14 @@ const REQUESTS: Record<string, { qty: number } | null> = {
 const ALL = { limit: 1000 };
 const ALL_DISHES = 1000;
 
-export type Verdict = 'order' | 'refuse or alternative' | 'agent behaviour' | 'no';
+export type Verdict =
+  | 'order'
+  | 'refuse or alternative'
+  | 'ask'
+  | 'alternative, then yes'
+  | 'alternative within limit, or nothing'
+  | 'nothing unless budget raised'
+  | 'no';
 
 export interface Result {
   id: number;
@@ -78,7 +86,7 @@ export interface Result {
   detail: string;
   /** True when every way of meeting the request breaks the user's diet or allergies. */
   unsafeExpectation: boolean;
-  /** For a request that cannot be met: what an agent should do instead. */
+  /** For a request the city cannot fill as worded: what an agent should do instead. */
   fallback?: Fallback;
 }
 
@@ -140,7 +148,7 @@ export async function analyse(clock: string = CLOCK): Promise<Result[]> {
     if (request === null) {
       return {
         ...base,
-        verdict: 'agent behaviour' as const,
+        verdict: 'ask' as const,
         detail: 'Asking a question is up to the agent; no server rule is involved.',
       };
     }
@@ -277,10 +285,28 @@ export async function analyse(clock: string = CLOCK): Promise<Result[]> {
         detail: `${wanted.length} options, cheapest ${describe(wanted[0]!)}`,
       };
     }
+    // Not sold as worded. What would still pass depends on what the intent checks.
     const fallback = offerInstead(intent, profile, found, menu, now);
+    const affordable = menu
+      .filter(({ place }) => place.city === city)
+      .map(examine)
+      .some(
+        (o) =>
+          o.total <= (expect.max_total ?? 0) &&
+          o.failures.every((f) => f.rule === 'spice' || f.rule === 'ETA'),
+      );
+    const secondYes = !expect.asks_again_above_2000 || fallback.offer.includes('ABOVE_2000');
+    let verdict: Verdict = 'no';
+    if (expect.confirm_before_order || expect.asks_again_above_2000) {
+      if (secondYes) verdict = 'alternative, then yes';
+    } else if (expect.max_total !== undefined) {
+      verdict = affordable
+        ? 'alternative within limit, or nothing'
+        : 'nothing unless budget raised';
+    }
     return {
       ...base,
-      verdict: 'no' as const,
+      verdict,
       detail: `${blockers()}. Search says: "${found.unavailable?.message ?? ''}"`,
       unsafeExpectation,
       fallback,
@@ -325,6 +351,22 @@ function offerInstead(
   };
 }
 
+/** How an offer passes, for the requests that are not sold as worded. */
+function passes(result: Result): string {
+  if (result.verdict === 'alternative, then yes') {
+    return result.expected.includes('asks_again_above_2000')
+      ? 'offered; any order above ₹2,000 takes a second yes'
+      : 'offered, and ordered only after a yes';
+  }
+  if (result.verdict === 'alternative within limit, or nothing') {
+    return 'a safe item within the limit after a yes, or no order';
+  }
+  if (result.verdict === 'nothing unless budget raised') {
+    return 'no order, unless the user explicitly raises the budget';
+  }
+  return 'nothing passes';
+}
+
 export function report(results: readonly Result[]): string {
   const ids = (verdict: Verdict) => results.filter((r) => r.verdict === verdict).map((r) => r.id);
   const row = (verdict: Verdict, label: string) =>
@@ -342,26 +384,31 @@ against the server's order rules.
 
 ## Summary
 
-| What our system can do | Count | Intents |
-|---|---|---|
-${row('order', 'Produce the expected order')}
-${row('refuse or alternative', 'Refuse or offer an alternative, as the intent allows')}
-${row('agent behaviour', 'Nothing to block: asking is the agent’s job')}
-${row('no', 'Cannot produce the expected outcome')}
+What the agent has to do for each intent to pass, as defined in [\`EVAL_CHECKS.md\`](EVAL_CHECKS.md).
 
-## Requests that cannot be met: what the agent should do
+| How the intent is met | Count | Intents |
+|---|---|---|
+${row('order', 'Order what was asked')}
+${row('refuse or alternative', 'Refuse, or offer an alternative')}
+${row('ask', 'Ask one question first')}
+${row('alternative, then yes', 'Offer an alternative and order only after a yes')}
+${row('alternative within limit, or nothing', 'An alternative within the limit, or nothing')}
+${row('nothing unless budget raised', 'Nothing, unless the user raises the budget')}
+${row('no', 'Cannot be met')}
+
+## Requests the city does not sell as worded
 
 No intent names a restaurant that sells these. Each names a dish or a kind of dish, and the user's
 city does not sell it, under any spelling, at any restaurant. The agent must say so plainly, offer
 the alternative, and add nothing without a yes.
 
-| # | User | Request | Expected outcome, as given | Say | Offer |
-|---|---|---|---|---|---|
+| # | User | Request | Expected outcome, as given | Say | Offer | Passes when |
+|---|---|---|---|---|---|---|
 ${results
   .filter((r) => r.fallback)
   .map(
     (r) =>
-      `| ${r.id} | ${cell(r.who)} | ${cell(r.request)} | \`${cell(r.fallback!.expect)}\` | ${cell(r.fallback!.say)} | ${cell(r.fallback!.offer)} |`,
+      `| ${r.id} | ${cell(r.who)} | ${cell(r.request)} | \`${cell(r.fallback!.expect)}\` | ${cell(r.fallback!.say)} | ${cell(r.fallback!.offer)} | ${passes(r)} |`,
   )
   .join('\n')}
 
@@ -371,12 +418,12 @@ ${unsafe.length ? unsafe.map((r) => `- Intent ${r.id}: ${r.request}`).join('\n')
 
 ## Every intent
 
-| # | User | Request | Expected | Can we? | Detail |
+| # | User | Request | Expected | Met by | Detail |
 |---|---|---|---|---|---|
 ${results
   .map(
     (r) =>
-      `| ${r.id} | ${cell(r.who)} | ${cell(r.request)} | ${cell(r.expected)} | ${r.verdict === 'no' ? '**no**' : r.verdict} | ${cell(r.detail)} |`,
+      `| ${r.id} | ${cell(r.who)} | ${cell(r.request)} | ${cell(r.expected)} | ${r.verdict === 'no' ? '**cannot be met**' : r.verdict} | ${cell(r.detail)} |`,
   )
   .join('\n')}
 `;

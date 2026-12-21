@@ -198,3 +198,51 @@
   cancellation after cooking should have started.
 - **`SIM_SPEED` defaults to 10**, as planned. At that speed an order can be cancelled for 9 seconds
   only, which Phase 10 should weigh when setting the production value.
+
+## Phase 5
+
+### Decided by the project owner
+
+- **The cancel window is real time, apart from `SIM_SPEED`.** An order is `PLACED`, then
+  `ACCEPTED`, for `CANCEL_WINDOW_SECONDS` (120) and can be cancelled only then; cooking and delivery
+  run at `SIM_SPEED` (10) after it. This replaces the 9-second window noted under Phase 4, and
+  nothing is left to choose for it in Phase 10. `track_order`, `cancel_order` and placed orders give
+  `cancellable_until`; a late cancel returns `CANCEL_NOT_ALLOWED` with the status. `ACCEPTED` begins
+  a quarter of the way through the window.
+- **"no <dish name>" excludes that dish only.** Allergens are excluded by the profile or by words
+  that mean the allergen ("no dairy", "no peanuts", "lactose intolerant", "nut allergy"). This
+  replaces the Phase 4 dairy exclusion for "no butter chicken".
+- **Intents are met by properties, not by a set dish.** `EVAL_CHECKS.md` defines each check.
+
+### Where the second rule needed a choice
+
+- After a bare "no" or "without", the words that exclude an allergen are category names and nut
+  names (dairy, gluten, egg, shellfish, fish, soy, sesame, nuts, peanut, cashew, almond and their
+  Hindi forms). Food names such as paneer, butter, naan or prawn are read as dishes. After
+  "allergic to", "intolerant", "allergy" or "free", any word for an allergen counts.
+- A dish name is left out wherever it appears as whole words in a name, so "no butter chicken" also
+  leaves out "Butter Chicken (Large)". Only "or" and "nor" carry a "no" on to a second dish.
+- The same pass fixed misreadings: "lactose intolerant" excluded nothing, "peanut and soy allergy"
+  dropped peanut, and "I'm" or "I have" became required search words.
+
+### The MCP server
+
+- **`@modelcontextprotocol/sdk` 1.32.3**, the package the plan names. It is the maintenance line:
+  2.x (`@modelcontextprotocol/server`, specification 2026-07-28) is current, and the 1.x line gets
+  fixes for at least six months from 2026-07-27. A 2.6.0 client was tried against this server and
+  connected on protocol 2025-11-25. Moving to 2.x can wait until after the event.
+- **The low-level `Server`, not `McpServer`** (which the plan mentions): every refusal then carries a
+  code, unknown arguments are refused, and every tool gets an output schema, including
+  `place_order` with its two outcomes.
+- **Stateless, JSON replies, `POST` only.** `GET` and `DELETE` answer 405; with no sessions there
+  is no stream to open or session to end.
+- **`/mcp` refuses a browser origin outside the allowlist**, as the specification asks.
+- **Unknown arguments are an error**, so a misspelt limit cannot be silently dropped.
+- **`place_order` requires `confirmation_id` in its schema**, and a call without one is still
+  written to the audit log.
+- **`place_order` returns one flat shape** (`status`, `message`, then `order` or the new
+  `confirmation_id`), so it can be described by one output schema.
+- **The server forces the second confirmation but cannot see the user.** Above ₹2,000 or the budget
+  it needs a fresh id and a second call; whether a person said yes between them is checked in the
+  evals, and in Genie by keeping `place_order` away from the model.
+- **`get_order_history` has no `usual` field yet.** It comes with `usual.ts` in Phase 6.

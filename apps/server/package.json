@@ -19,6 +19,7 @@
     "db:seed": "tsx src/db/cli.ts seed"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@node-rs/argon2": "2.2.2",
     "@twiggy/shared": "workspace:*",
     "cookie-parser": "1.4.7",

@@ -10,6 +10,7 @@ import type { Config } from './config.js';
 import type { Db } from './db/client.js';
 import { createServices, type Services } from './domain/services.js';
 import { errorHandler, sendError } from './http/errors.js';
+import { mcpRoutes } from './mcp/http.js';
 import { authRoutes } from './routes/auth.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { evalRoutes } from './routes/eval.js';
@@ -57,10 +58,8 @@ export function createApp({
     res.json({ status: 'ok' });
   });
 
-  // The tools arrive with the MCP server. The token check in front of them is already in force.
-  app.all('/mcp', requireMcpToken(db, config), (_req, res) => {
-    sendError(res, 501, 'NOT_IMPLEMENTED', 'The MCP tools are not available yet.');
-  });
+  // Bearer token first, then, as the MCP spec requires, no browser from an unlisted origin.
+  app.use('/mcp', requireMcpToken(db, config), requireTrustedOrigin(config), mcpRoutes(services));
 
   const api = express.Router();
   // Limits come first, so a flood is turned away before any body is read.

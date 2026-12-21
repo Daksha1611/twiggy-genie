@@ -8,15 +8,21 @@ import type { Db } from '../../src/db/client.js';
 import { auditLog } from '../../src/db/schema.js';
 import { createServices, type Services } from '../../src/domain/services.js';
 import type { CatalogEntry, Dish, Restaurant } from '../../src/domain/types.js';
-import { loadDataset } from '../../src/seed/adapter.js';
+import { loadDataset, type Dataset } from '../../src/seed/adapter.js';
 import { seedDatabase } from '../../src/seed/seed.js';
 import { at } from '../unit/fixtures.js';
 import { testConfig } from './config.js';
 import { testDatabase } from './database.js';
 
-export async function commerce(suffix: string, speed = 1000, cancelWindowS = 120) {
+export async function commerce(
+  suffix: string,
+  speed = 1000,
+  cancelWindowS = 120,
+  /** Adds planted rows to the dataset before it is seeded. */
+  plant: (data: Dataset) => Dataset = (data) => data,
+) {
   const { db, url, close } = await testDatabase(suffix);
-  await seedDatabase(db, await loadDataset());
+  await seedDatabase(db, plant(await loadDataset()));
   const config = testConfig({
     SIM_SPEED: String(speed),
     CANCEL_WINDOW_SECONDS: String(cancelWindowS),

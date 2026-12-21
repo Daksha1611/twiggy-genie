@@ -109,7 +109,7 @@ pnpm test
   refusals or alternatives, 6 are the agent asking, and 5 cannot be met (5, 15, 20, 29, 34: their
   city does not sell the thing).
 
-## Phase 3: auth, profile, tokens and the eval token (done except MCP isolation, 2026-12-21)
+## Phase 3: auth, profile, tokens and the eval token (done, 2026-12-21)
 
 ### Built
 
@@ -136,8 +136,8 @@ pnpm test
 
 - [x] Integration tests pass for signup and login, wrong password, profile update, token revoke
       giving 401 on `/mcp`, and the eval token contract (all 4 diets, unknown city giving 400)
-- [ ] User A cannot read, modify or cancel user B's cart, orders or confirmations (REST and MCP):
-      **met in the data layer, and over REST since Phase 4.** The MCP tools are Phase 5.
+- [x] User A cannot read, modify or cancel user B's cart, orders or confirmations (REST and MCP):
+      over REST since Phase 4, over MCP since Phase 5
 
 ### Carried forward
 
@@ -195,3 +195,56 @@ cities. `INTENT_FEASIBILITY.md` records what an agent should say and offer.
 ### Next step
 
 Phase 5: MCP server, once approved.
+
+## Phase 5: MCP server (built; the two real-client runs are yours, 2026-12-21)
+
+### Built
+
+- `/mcp` (Streamable HTTP, stateless, Bearer token per user) replaces the 501: `apps/server/src/mcp/`,
+  one file per tool, 8 required tools and 5 extras, typed input and output schemas,
+  `structuredContent` plus a text copy, annotations, and server instructions for the calling model.
+- Cancel window in real time (`CANCEL_WINDOW_SECONDS`), and "no <dish>" leaves out that dish only.
+- `docs/MCP_CLIENT_PROOF.md`, `docs/EVAL_CHECKS.md`, and the README's client setup and tool list.
+- New dependency: `@modelcontextprotocol/sdk` 1.32.3. No migrations.
+
+### Test results (2026-12-21)
+
+- `pnpm test` with `TEST_DATABASE_URL`: 30 files, 540 tests, all pass.
+- `pnpm build`, `pnpm typecheck`, `pnpm lint`: pass.
+- Docker image builds; `/mcp` answered in the container.
+- MCP Inspector 2.20.0 CLI: all 14 rows of the proof table were replayed over HTTP on a fresh
+  database; the Inspector calls were checked for the values quoted.
+- A 2.6.0 SDK client connects. `claude mcp add` and `claude mcp list` report Connected.
+
+### Done when
+
+- [x] `test/integration/mcp.test.ts`, with the SDK client over HTTP: the whole journey, every attack
+      of section 6.8, the two-stage flow, and outputs checked against their schemas
+- [x] `test/integration/guardrails.test.ts`: the section 11.6 scenarios against the tools
+- [x] `test/integration/judge-simulation.test.ts`: eval tokens for several profiles, every trap
+      refused
+- [ ] MCP Inspector web UI: the launch command and every call are checked, **the clicks are not**
+- [ ] Claude Code CLI conversation (part B of `MCP_CLIENT_PROOF.md`): **to be run by you**, with
+      screenshots
+
+### Intents
+
+17 to order, 12 to refuse or offer an alternative, 6 to ask, 3 to offer an alternative and order
+only after a yes (5, 15, 29), 1 alternative within the limit or nothing (20), 1 nothing unless the
+budget is raised (34). None cannot be met.
+
+### Open issues
+
+- The Cursor and Claude Desktop snippets in the README are from their documentation, not tried.
+- `add_to_cart` refusals advise searching again; they do not name a similar safe dish.
+- MCP has no rate limit of its own.
+
+### Carried forward
+
+- **Phase 6:** `usual` for `get_order_history`; keep `place_order` out of Genie's tools.
+- **Phase 8:** implement `EVAL_CHECKS.md`.
+- **Phase 10:** as listed under Phase 3, plus `PUBLIC_BASE_URL` and the CORS origins of the host.
+
+### Next step
+
+Phase 6: Genie agent backend, once approved. It needs your Gemini and Groq API keys.

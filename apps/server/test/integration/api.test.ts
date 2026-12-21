@@ -42,8 +42,13 @@ describe.skipIf(!TEST_URL)('API', () => {
     return account;
   }
 
+  /** One real MCP request: 200 means the token was taken and the server answered. */
   const mcp = (token: string) =>
-    request(app()).post('/mcp').set('Authorization', `Bearer ${token}`);
+    request(app())
+      .post('/mcp')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept', 'application/json, text/event-stream')
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
 
   describe('signup and login', () => {
     it('creates an account with a protected session cookie', async () => {
@@ -266,8 +271,7 @@ describe.skipIf(!TEST_URL)('API', () => {
       expect(JSON.stringify(stored)).not.toContain(token);
       expect(stored!.lastUsedAt).toBeNull();
 
-      // 501: past the token check, to the tools that do not exist yet.
-      expect((await mcp(token)).status).toBe(501);
+      expect((await mcp(token)).body.result.tools).not.toHaveLength(0);
 
       const listed = await agent.get('/api/mcp-tokens');
       expect(listed.body.tokens).toEqual([
@@ -296,7 +300,7 @@ describe.skipIf(!TEST_URL)('API', () => {
 
       expect((await other.agent.get('/api/mcp-tokens')).body.tokens).toEqual([]);
       expect((await other.agent.delete(`/api/mcp-tokens/${id}`)).status).toBe(404);
-      expect((await mcp(token)).status).toBe(501);
+      expect((await mcp(token)).status).toBe(200);
     });
 
     it('are not replaced by a session cookie on /mcp', async () => {
@@ -325,7 +329,7 @@ describe.skipIf(!TEST_URL)('API', () => {
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ token: expect.stringMatching(/^twg_/) });
-      expect((await mcp(res.body.token)).status).toBe(501);
+      expect((await mcp(res.body.token)).status).toBe(200);
 
       const stored = await profileOf(res.body.token);
       expect(stored.users.isEval).toBe(true);

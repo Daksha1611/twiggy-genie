@@ -15,6 +15,16 @@ export const REQUIRED_TOOL_NAMES = [
 ] as const;
 export type RequiredToolName = (typeof REQUIRED_TOOL_NAMES)[number];
 
+/** MCP tools offered on top of the required eight. */
+export const EXTRA_TOOL_NAMES = [
+  'get_profile',
+  'update_cart_item',
+  'remove_from_cart',
+  'clear_cart',
+  'get_order_history',
+] as const;
+export type ToolName = RequiredToolName | (typeof EXTRA_TOOL_NAMES)[number];
+
 /** What a dish contains. `jain` is a user diet, not a dish class. */
 export const DIET_CLASSES = ['veg', 'egg', 'nonveg'] as const;
 export type DietClass = (typeof DIET_CLASSES)[number];
