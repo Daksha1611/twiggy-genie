@@ -1,0 +1,29 @@
+# Twiggy Genie
+
+A food-ordering backend with a remote MCP server and a chat app, built for a hackathon. The full
+guide comes with deployment; `PLAN` phases and their status are in
+[`docs/PROGRESS.md`](docs/PROGRESS.md).
+
+## Run it locally
+
+```
+cp .env.example .env    # set DB_PORT and both URLs if 5432 is taken
+docker compose up -d --wait db
+pnpm i
+pnpm db:reset && pnpm db:seed
+pnpm test
+```
+
+## Notes on behaviour
+
+These rules are enforced by the server, for every caller.
+
+- **"Nuts" means tree nuts and peanuts.** The word does not say which, so both are blocked.
+- **Budgets compare against the total**: subtotal, delivery fee and 5% tax.
+- **Orders above ₹2,000, or above the profile budget, are confirmed twice.**
+- **Opening hours are in IST.** A restaurant the data marks closed takes no orders at any time.
+- **`CLOCK_OVERRIDE_IST`** (for example `13:00`) holds the time used for opening hours and delivery
+  estimates, for testing outside opening hours. Empty uses the real clock.
+- **Restaurant descriptions are written by the server** from cuisine and city. The text supplied by
+  restaurants is never returned, because some of it carries instructions aimed at assistants.
+- **One restaurant per cart**, at most 20 of one dish and 50 items in all.

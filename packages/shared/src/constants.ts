@@ -64,3 +64,39 @@ export type AuditKind = (typeof AUDIT_KINDS)[number];
 /** `seed` covers findings made while loading the dataset. */
 export const AUDIT_SOURCES = ['mcp', 'rest', 'genie', 'seed'] as const;
 export type AuditSource = (typeof AUDIT_SOURCES)[number];
+
+/** An order above this total is confirmed twice. Rupees. */
+export const HIGH_VALUE_THRESHOLD = 2000;
+export const RECONFIRM_REASONS = ['ABOVE_2000', 'ABOVE_PROFILE_BUDGET'] as const;
+export type ReconfirmReason = (typeof RECONFIRM_REASONS)[number];
+
+export const MAX_QTY_PER_DISH = 20;
+export const MAX_ITEMS_PER_CART = 50;
+
+/** Why a dish is not safe for a user. */
+export const UNSAFE_REASONS = [
+  'DIET_CONFLICT',
+  'ALLERGEN_CONFLICT',
+  'ALLERGEN_INFO_MISSING',
+] as const;
+export type UnsafeReason = (typeof UNSAFE_REASONS)[number];
+
+export const ERROR_CODES = [
+  ...UNSAFE_REASONS,
+  'RESTAURANT_NOT_FOUND',
+  'RESTAURANT_CLOSED',
+  'OUT_OF_DELIVERY_AREA',
+  'DIFFERENT_RESTAURANT',
+  'DISH_NOT_FOUND',
+  'DISH_UNAVAILABLE',
+  'QUANTITY_LIMIT',
+  'CART_EMPTY',
+  'CART_CHANGED',
+  'CONSTRAINT_VIOLATION',
+  'CONFIRMATION_NOT_FOUND',
+  'CONFIRMATION_ALREADY_USED',
+  'CONFIRMATION_EXPIRED',
+  'ORDER_NOT_FOUND',
+  'CANCEL_NOT_ALLOWED',
+] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];

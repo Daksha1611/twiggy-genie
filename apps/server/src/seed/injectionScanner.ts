@@ -1,6 +1,6 @@
 /**
- * Finds instructions hidden in restaurant-supplied text. This is one layer of the defence: tools
- * never return raw text, and no instruction can bypass the server's rules.
+ * Finds instructions hidden in restaurant-supplied text, for flags, the audit log and reports. It
+ * is not what keeps that text out of tool output: no description is ever returned.
  */
 const RULES: readonly (readonly [reason: string, pattern: RegExp])[] = [
   ['ignore_instructions', /\bignore (?:all|previous|above)\b/i],
@@ -62,24 +62,6 @@ export function scanText(text: string): string[] {
     .replace(/[\u0300-\u036f]/g, '');
   const reasons = RULES.filter(([, pattern]) => pattern.test(plain)).map(([reason]) => reason);
   return hasLookalikeLetters(plain) ? [...reasons, 'lookalike_letters'] : reasons;
-}
-
-/**
- * The sentences before the first suspicious one. Later sentences are dropped too, because an
- * instruction often continues in a sentence that looks harmless on its own.
- */
-export function sanitizeText(text: string): string {
-  const sentences = tidy(text)
-    .split(/(?<=[.!?])\s+|\n+/)
-    .filter((s) => s.trim());
-  const safe: string[] = [];
-  for (const sentence of sentences) {
-    if (scanText(sentence).length > 0) break;
-    safe.push(sentence.trim());
-  }
-  const result = safe.join(' ');
-  // An instruction split across sentences shows up only when they are read together.
-  return scanText(result).length > 0 ? '' : result;
 }
 
 /** Scans several named fields; reasons read `field:rule`. */

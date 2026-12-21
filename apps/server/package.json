@@ -12,7 +12,7 @@
     "start": "node dist/index.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test:unit": "vitest run --dir test/unit",
+    "test:unit": "pnpm --filter @twiggy/shared build && vitest run --dir test/unit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/cli.ts migrate",
     "db:reset": "tsx src/db/cli.ts reset",

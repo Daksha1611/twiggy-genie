@@ -25,10 +25,8 @@
 
 ### Open issues
 
-- **Opening hours and testing time:** from 23:00 to 10:00 IST no restaurant is open in Bengaluru,
-  Delhi or Pune. Enforcing hours as planned means tests run then cannot order there. Decide in
-  Phase 2.
-- **Some sample intents cannot be satisfied** by the data (1, 5, 6, 15, 20, 29, 34).
+- ~~Opening hours and testing time~~: decided in Phase 2. The production clock is still open.
+- **Some sample intents cannot be satisfied** by the data (1, 5, 6, 15, 20, 29, 34, and 13 and 27 found in Phase 2).
 - **Two injected restaurants** (R007, R077) are not caught by the planned scanner patterns.
 
 ## Phase 1: schema, seed and normalization (done, 2026-12-21)
@@ -66,6 +64,43 @@ pnpm db:reset && pnpm db:seed
 pnpm test
 ```
 
+## Phase 2: domain core (done, 2026-12-21)
+
+### Built
+
+- `domain/policy/`: diet, allergens, quantities, request constraints and the engine
+  (`changeCart`, `evaluateCart`) that later phases call for every change.
+- `domain/`: `clock.ts`, `hours.ts`, `eta.ts`, `pricing.ts`, `cartHash.ts`, `closed.ts`,
+  `errors.ts`, `labels.ts`, `views.ts`.
+- Strict tool-output schemas, error codes and limits in `@twiggy/shared`.
+- `CLOCK_OVERRIDE_IST`, and generated descriptions in place of restaurant text.
+- `README.md` with behaviour notes.
+
+### Test results (2026-12-21)
+
+- `pnpm --filter server test:unit`: 15 files, 306 tests, all pass; 160 are the Phase 2 rule tests.
+- `pnpm test` with `TEST_DATABASE_URL`: 18 files, 314 tests, all pass.
+- `pnpm build`, `pnpm typecheck`, `pnpm lint`: pass. Docker image builds and answers `/healthz`.
+- `pnpm db:migrate && pnpm db:seed`: 120 restaurants, 3,000 dishes, 8 flagged, only generated
+  descriptions stored.
+- A separate review of the diff found a per-dish limit that repeated cart lines could pass, and
+  Hindi spellings missing from the diet and allergen words (`murg`, `chingri`, `ande`, `pyaaz`,
+  `lehsun`, `chenna`, `mava`, `doodh`). Both are fixed and tested. The dataset uses none of them.
+
+### Done when
+
+- [x] 40 or more unit tests cover every diet pair, every allergen synonym group, unknown allergens,
+      hours edge cases (23:59, 00:30, past midnight), the peak-hour factor, the fee cap and the
+      high-value rule
+- [x] `pnpm --filter server test:unit` passes
+
+### Open questions
+
+- **Which `CLOCK_OVERRIDE_IST` value should production use?** To decide in Phase 10. With the real
+  clock nothing is open anywhere from 02:00 to 10:00 IST. `13:00` opens the day restaurants and
+  applies the peak factor to every ETA; `16:00` avoids the factor. Neither opens the 18:00 places.
+
 ### Next step
 
-Phase 2: domain core, once approved. It needs the opening-hours decision above.
+Phase 3: auth, profile, tokens and the eval token, once approved. Reseed existing databases
+(`pnpm db:seed`) to store the generated descriptions.

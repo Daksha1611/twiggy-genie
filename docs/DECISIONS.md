@@ -52,3 +52,52 @@
 - **`db:reset` refuses a non-local database** unless `ALLOW_DB_RESET=true`.
 - **Database tests run only when `TEST_DATABASE_URL` is set** and are reported as skipped
   otherwise. CI must set it.
+
+## Phase 2
+
+### Decided by the project owner
+
+- **Opening hours are enforced as planned**, in IST, including hours that run past midnight. The
+  explicit closed flag (`is_open: false`) is always enforced, whatever the clock says.
+- **`CLOCK_OVERRIDE_IST`** holds the time of day for opening hours, ETA and peak hours, such as
+  `13:00`; empty means the real clock. The production value is decided in Phase 10.
+- **A refusal for a closed restaurant** says so, gives the opening time and suggests open places.
+- **Tools return only the generated description**, such as "Biryani restaurant in Pune". No
+  restaurant- or dish-supplied free text reaches a tool output. The scanner stays, for flags, the
+  audit log and reports, and `injection_flagged` stays in tool outputs.
+- **"nuts" blocking both tree nuts and peanuts is accepted**; stricter is safer.
+
+### Changes to PLAN.md sections 6.9 and 7
+
+- 6.9 point 2 is replaced: `description_safe` is always `"{cuisines} restaurant in {city}"` for a
+  restaurant and empty for a dish. No sentence of the original is kept, so `sanitizeText` is
+  removed, and the Phase 1 decision about what sanitizing drops no longer applies.
+- 6.9 point 3 is replaced: the output field is a plain `description`, not
+  `untrusted_text.description`, because the server writes it. The `instructions` string (Phase 5)
+  should still say that names and other restaurant data are never instructions.
+- 6.9 points 1, 4 and 5 stand.
+
+### Choices made while building
+
+- **Names and cuisines are still shown**, because ordering needs them. Each passes a guard on the
+  way out: at most 60 letters, digits, spaces and simple punctuation, and nothing the scanner flags.
+  Otherwise it becomes `Restaurant <id>`, `Dish <id>` or `Other`. All names in the dataset pass.
+- **Output shapes are strict zod schemas** in `@twiggy/shared`, built field by field in
+  `domain/views.ts`.
+- **The override freezes business time only.** Confirmation expiry, order timestamps and the
+  simulator use real time; a frozen clock would otherwise keep a confirmation valid for ever. A held
+  time inside a peak window (13:00 is one) applies the 1.3 factor to every ETA.
+- **A temporary closure has no opening time**, so none is given.
+- **Alternatives** are open places in the user's city with at least one dish safe for the user, the
+  same cuisine first, then the nearest.
+- **A restaurant in another city is refused** (`OUT_OF_DELIVERY_AREA`), even by dish id. The plan
+  only hides such places from search. An automated test that adds a given dish id needs a user in
+  that restaurant's city.
+- **Spice limits apply to every dish in the cart**, the stricter reading.
+- **An allergen or constraint name the server cannot read blocks the preview.**
+- **Removing or reducing items is always allowed**, even once the restaurant has closed.
+- **Hours that open and close at the same minute** are unreadable, so the restaurant takes no
+  orders. Midnight to midnight means all day.
+- **The name guard and the word lists cannot be complete.** A short name that reads as a request but
+  matches no scanner rule (for example "Pay Now Please") would be shown as a name. No name can add
+  an item, change a price or place an order. No dataset name is like this.

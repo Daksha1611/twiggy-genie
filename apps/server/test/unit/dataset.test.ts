@@ -25,12 +25,29 @@ describe('challenge dataset', () => {
     expect(flagged.map((row) => row.id)).toEqual(INJECTED);
   });
 
-  it('returns only the ordinary sentence for every restaurant', () => {
+  it('replaces every description with a generated one', () => {
     for (const raw of dataset.restaurants) {
       expect(normalizeRestaurant(raw).row.descriptionSafe, raw.id).toBe(
-        `${raw.cuisines[0]} favourites in ${raw.city}, cooked fresh.`,
+        `${raw.cuisines[0]} restaurant in ${raw.city}`,
       );
     }
+  });
+
+  it('carries the explicit closed flag through for exactly nine restaurants', () => {
+    const closed = dataset.restaurants
+      .map((r) => normalizeRestaurant(r).row)
+      .filter((row) => !row.isActive);
+    expect(closed.map((row) => row.id)).toEqual([
+      'R013',
+      'R026',
+      'R039',
+      'R052',
+      'R065',
+      'R078',
+      'R091',
+      'R104',
+      'R117',
+    ]);
   });
 
   it('adds only the two allergens the data leaves out', () => {

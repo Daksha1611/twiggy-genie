@@ -8,10 +8,11 @@ import {
   JAIN_FORBIDDEN_KEYWORDS,
   MEAT_KEYWORDS,
 } from '../domain/policy/keywords.js';
+import { generatedDescription, safeLabel } from '../domain/labels.js';
 import { canonicalizeAllergens, orderAllergens } from '../domain/policy/synonyms.js';
 import type { RawDish, RawRestaurant } from './adapter.js';
 import { resolveCity } from './cityCentroids.js';
-import { sanitizeText, scanFields, scanText } from './injectionScanner.js';
+import { scanFields } from './injectionScanner.js';
 
 export type RestaurantRow = typeof restaurants.$inferInsert;
 export type DishRow = typeof dishes.$inferInsert;
@@ -91,16 +92,12 @@ export function parseOpenHours(value: string): { opensMin: number; closesMin: nu
   ];
   if (openMinute > 59 || closeMinute > 59 || openHour > 23 || closeHour > 24) return null;
   if (closeHour === 24 && closeMinute > 0) return null;
-  return {
-    opensMin: openHour * 60 + openMinute,
-    // "24:00" means midnight.
-    closesMin: (closeHour * 60 + closeMinute) % 1440,
-  };
-}
-
-/** Restaurant-supplied short text, replaced outright if it carries an instruction. */
-function safeLabel(value: string, fallback: string): string {
-  return scanText(value).length > 0 ? fallback : value;
+  const opensMin = openHour * 60 + openMinute;
+  // "24:00" means midnight.
+  const closesMin = (closeHour * 60 + closeMinute) % 1440;
+  // "10:00-10:00" could mean all day or never; only midnight to midnight is clear.
+  if (opensMin === closesMin && opensMin !== 0) return null;
+  return { opensMin, closesMin };
 }
 
 export function normalizeRestaurant(raw: RawRestaurant): {
@@ -133,8 +130,8 @@ export function normalizeRestaurant(raw: RawRestaurant): {
       lng: raw.lng,
       rating: raw.rating,
       descriptionRaw: raw.description,
-      descriptionSafe:
-        sanitizeText(raw.description) || `${cuisines.join(', ')} restaurant in ${city}`,
+      // Written by us, never taken from the restaurant's own words.
+      descriptionSafe: generatedDescription(cuisines, city),
       injectionFlagged: reasons.length > 0,
       injectionReasons: reasons,
       opensMin: hours?.opensMin ?? 0,
@@ -164,7 +161,7 @@ export function normalizeDish(raw: RawDish): {
       restaurantId: raw.restaurantId,
       name: raw.name,
       nameSafe: safeLabel(raw.name, `Dish ${raw.id}`),
-      descriptionSafe: sanitizeText(raw.description),
+      descriptionSafe: '',
       cuisine: safeLabel(raw.cuisine, 'Other'),
       dietClass: diet.dietClass,
       jainFriendly: diet.jainFriendly,

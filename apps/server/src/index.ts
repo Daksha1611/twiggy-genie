@@ -1,7 +1,12 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { loadDotEnv } from './env.js';
 
-const { PORT } = loadConfig();
+loadDotEnv();
+const { PORT, CLOCK_OVERRIDE_IST } = loadConfig();
+if (CLOCK_OVERRIDE_IST) {
+  console.warn(`CLOCK_OVERRIDE_IST is set: opening hours and ETA use ${CLOCK_OVERRIDE_IST} IST`);
+}
 
 const server = createApp().listen(PORT, (error) => {
   if (error) throw error;
