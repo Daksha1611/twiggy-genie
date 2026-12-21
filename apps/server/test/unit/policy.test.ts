@@ -35,9 +35,12 @@ describe('adding to the cart', () => {
     expect(refusal(() => add([], over, 1, { ...context, profile: who })).code).toBe(code);
   });
 
-  it('refuses a restaurant in another city', () => {
+  it('refuses a restaurant in another city, and says what to do', () => {
     const ctx = { ...context, restaurant: restaurant({ city: 'Mumbai' }) };
-    expect(refusal(() => add([], {}, 1, ctx)).code).toBe('OUT_OF_DELIVERY_AREA');
+    const error = refusal(() => add([], {}, 1, ctx));
+    expect(error.code).toBe('RESTAURANT_NOT_IN_YOUR_CITY');
+    expect(error.message).toContain('Mumbai');
+    expect(error.hint).toContain('Pune');
   });
 
   it('refuses when closed, by the clock or by the flag', () => {
@@ -152,7 +155,7 @@ describe('checking the whole cart', () => {
 
   it('prices it, times it and writes a receipt', () => {
     const quote = evaluateCart(context, cart);
-    expect(quote.price).toEqual({ subtotal: 300, deliveryFee: 25, taxes: 15, total: 340 });
+    expect(quote.price).toEqual({ subtotal: 300, deliveryFee: 0, taxes: 0, total: 300 });
     expect(quote.etaMin).toBe(25);
     expect(quote.safetyReceipt.map((c) => [c.check, c.pass])).toEqual([
       ['diet', true],
@@ -195,7 +198,7 @@ describe('checking the whole cart', () => {
   });
 
   it.each([
-    ['max_total', { max_total: 339 }],
+    ['max_total', { max_total: 299 }],
     ['max_eta_min', { max_eta_min: 24 }],
     ['exclude_allergens', { exclude_allergens: ['groundnut'] }],
     ['min_spice', { min_spice: 4 }],
@@ -208,8 +211,8 @@ describe('checking the whole cart', () => {
   });
 
   it('accepts a cart exactly on its limits', () => {
-    const limits = { max_total: 340, max_eta_min: 25, min_spice: 3, max_spice: 3 };
-    expect(evaluateCart(context, cart, limits).price.total).toBe(340);
+    const limits = { max_total: 300, max_eta_min: 25, min_spice: 3, max_spice: 3 };
+    expect(evaluateCart(context, cart, limits).price.total).toBe(300);
   });
 
   it('enforces veg_only even for someone who eats meat', () => {

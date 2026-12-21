@@ -101,3 +101,33 @@
 - **The name guard and the word lists cannot be complete.** A short name that reads as a request but
   matches no scanner rule (for example "Pay Now Please") would be shown as a name. No name can add
   an item, change a price or place an order. No dataset name is like this.
+
+## Calibration against the sample intents (before Phase 3)
+
+### Decided by the project owner
+
+- **No delivery fee and no tax.** `delivery_fee` and `taxes` stay in the pricing module and the
+  outputs, at 0, so `total` is the sum of item prices. Budgets, "under ₹X" limits and the ₹2,000
+  reconfirm all compare against it. Reason: the dataset and brief define no fees, and the judges'
+  expected outcomes are almost certainly based on item prices alone. This replaces PLAN.md section
+  6.5 and the fee-cap tests of Phase 2.
+- **Dishes from another city stay refused**, with the code `RESTAURANT_NOT_IN_YOUR_CITY` (renamed
+  from `OUT_OF_DELIVERY_AREA`), a message naming the restaurant's city and a hint to search again.
+- **Names that pass the label guard are accepted as shown.**
+- **The server-written field stays named `description`.**
+
+### What the check found
+
+`pnpm intents:feasibility` writes `INTENT_FEASIBILITY.md`; a test pins its verdicts.
+
+- The only mismatch from our own assumptions was the fees. They blocked intents 1 (₹311 against
+  ₹300), 13 (₹185 against ₹150) and 27 (₹151 against ₹150). All three can now be ordered.
+- **The ETA formula is unchanged.** Intent 1, the one with a time limit, is met at 24 minutes (26
+  at peak) against 30. The 5-minute handoff buffer and the city speeds are still our assumptions;
+  the dataset says only "preparation plus travel".
+- The five intents that cannot be met (5, 15, 20, 29, 34) ask for a dish or cuisine their city does
+  not sell. That is data, and no rule was changed for it.
+- No intent expects an order that would break a diet or allergy.
+- The script's readings of the request texts are its own: "spicy" is level 3 or higher, "for two"
+  is two of one dish, and "light" adds no limit.
+

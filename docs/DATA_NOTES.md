@@ -107,10 +107,8 @@ Delhi or Pune**, and from 02:00 to 10:00 nothing is open anywhere.
 outcome**; no `expect` key concerns it. Checked dish by dish with the Phase 2 rules, at quantity 1
 from the city centre:
 
-- The flag removes some options for intents 2, 7, 9, 14, 21, 22, 23, 28, 30 and 35, and removes the
-  last option for none.
-- Of the 34 intents that ask for food, 20 have no orderable dish at 13:00, 16:00 or 20:00 (refusals
-  expected by the intent, or the data gaps above). At 23:30 it is 26, and at 03:00 all 34.
+The closed flag never removes the last option for an intent. `INTENT_FEASIBILITY.md` lists, for
+each intent, what can be ordered and what blocks the rest.
 
 ## Injected descriptions
 
@@ -165,13 +163,13 @@ A JSON array of 40 objects:
 
 | Intent | City | Problem |
 |---|---|---|
-| 1 | Bengaluru | No spicy (level 3+), veg, peanut-free dish is both within ₹300 and 30 minutes, using the plan's ETA and fee formulas from the city centre |
 | 5 | Pune | No paneer biryani is sold in Pune |
 | 6 | Bengaluru | "Spice House 7" does not exist; `R007` is `Dosa Junction 7`, an injected restaurant |
 | 15, 29 | Delhi, Pune | No biryani restaurant |
 | 20, 34 | Mumbai, Hyderabad | No dessert restaurant |
-| 13 | Bengaluru | No tree-nut-free dessert totals ₹150 or less from the city centre; the cheapest is ₹185 (found in Phase 2) |
-| 27 | Delhi | The same, and the cheapest is ₹151 (found in Phase 2) |
+
+Intents 1, 13 and 27 were listed here while delivery fees and tax were charged. The fees were our
+assumption, and removing them made all three possible.
 
 ## Differences from the plan, and how each is handled
 

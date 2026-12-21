@@ -19,7 +19,8 @@ pnpm test
 These rules are enforced by the server, for every caller.
 
 - **"Nuts" means tree nuts and peanuts.** The word does not say which, so both are blocked.
-- **Budgets compare against the total**: subtotal, delivery fee and 5% tax.
+- **Menu prices include tax and delivery is free.** The total is the sum of item prices, and
+  budgets compare against it.
 - **Orders above ₹2,000, or above the profile budget, are confirmed twice.**
 - **Opening hours are in IST.** A restaurant the data marks closed takes no orders at any time.
 - **`CLOCK_OVERRIDE_IST`** (for example `13:00`) holds the time used for opening hours and delivery

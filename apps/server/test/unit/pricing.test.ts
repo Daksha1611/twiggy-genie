@@ -1,35 +1,19 @@
 import { HIGH_VALUE_THRESHOLD } from '@twiggy/shared';
 import { describe, expect, it } from 'vitest';
 import { cartHash } from '../../src/domain/cartHash.js';
-import { deliveryFee, priceOrder, reconfirmReasons } from '../../src/domain/pricing.js';
-
-describe('delivery fee', () => {
-  it.each([
-    [0, 25],
-    [3, 25],
-    [3.01, 32],
-    [4, 32],
-    [4.2, 39],
-    [10, 74],
-    [10.1, 80],
-    [50, 80],
-  ])('%s km costs ₹%s', (km, fee) => {
-    expect(deliveryFee(km)).toBe(fee);
-  });
-});
+import { priceOrder, reconfirmReasons } from '../../src/domain/pricing.js';
 
 describe('totals', () => {
-  it('adds fee and 5% tax to the subtotal', () => {
-    expect(priceOrder([{ qty: 2, unitPrice: 150 }], 1)).toEqual({
-      subtotal: 300,
-      deliveryFee: 25,
-      taxes: 15,
-      total: 340,
-    });
+  it('is the sum of item prices, with no delivery fee or tax', () => {
+    const lines = [
+      { qty: 2, unitPrice: 150 },
+      { qty: 1, unitPrice: 1010 },
+    ];
+    expect(priceOrder(lines)).toEqual({ subtotal: 1310, deliveryFee: 0, taxes: 0, total: 1310 });
   });
 
-  it('rounds half a rupee of tax up', () => {
-    expect(priceOrder([{ qty: 1, unitPrice: 1010 }], 0).taxes).toBe(51);
+  it('is nothing for no lines', () => {
+    expect(priceOrder([])).toEqual({ subtotal: 0, deliveryFee: 0, taxes: 0, total: 0 });
   });
 });
 

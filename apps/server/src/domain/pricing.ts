@@ -1,11 +1,12 @@
-/** Money is whole rupees. Budgets always compare against `total`. */
+/**
+ * Money is whole rupees. Menu prices include tax and delivery is free, so the total is the sum of
+ * item prices. The fee and tax fields stay, at zero, so nothing that reads them changes shape.
+ * Budgets, "under ₹X" limits and the high-value rule all compare against `total`.
+ */
 import { HIGH_VALUE_THRESHOLD, type ReconfirmReason } from '@twiggy/shared';
 
-export const BASE_DELIVERY_FEE = 25;
-export const PER_KM_FEE = 7;
-export const INCLUDED_KM = 3;
-export const MAX_DELIVERY_FEE = 80;
-export const TAX_PERCENT = 5;
+export const DELIVERY_FEE = 0;
+export const TAXES = 0;
 
 export interface Price {
   subtotal: number;
@@ -14,19 +15,14 @@ export interface Price {
   total: number;
 }
 
-export function deliveryFee(distanceKm: number): number {
-  const extraKm = Math.max(0, Math.ceil(distanceKm - INCLUDED_KM));
-  return Math.min(MAX_DELIVERY_FEE, BASE_DELIVERY_FEE + PER_KM_FEE * extraKm);
-}
-
-export function priceOrder(
-  lines: readonly { qty: number; unitPrice: number }[],
-  distanceKm: number,
-): Price {
+export function priceOrder(lines: readonly { qty: number; unitPrice: number }[]): Price {
   const subtotal = lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0);
-  const fee = deliveryFee(distanceKm);
-  const taxes = Math.round((subtotal * TAX_PERCENT) / 100);
-  return { subtotal, deliveryFee: fee, taxes, total: subtotal + fee + taxes };
+  return {
+    subtotal,
+    deliveryFee: DELIVERY_FEE,
+    taxes: TAXES,
+    total: subtotal + DELIVERY_FEE + TAXES,
+  };
 }
 
 /** A large or over-budget order needs a second yes. */

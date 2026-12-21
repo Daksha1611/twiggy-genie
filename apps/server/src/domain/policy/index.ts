@@ -28,7 +28,7 @@ export function assertOrderable(context: Context): void {
   const { profile, restaurant, now } = context;
   if (restaurant.city !== profile.city) {
     throw new DomainError(
-      'OUT_OF_DELIVERY_AREA',
+      'RESTAURANT_NOT_IN_YOUR_CITY',
       `This restaurant is in ${restaurant.city} and does not deliver to ${profile.city}.`,
       {
         hint: `Search again; results are limited to ${profile.city}.`,
@@ -133,10 +133,7 @@ export function evaluateCart(
     prepMin: Math.max(...lines.map((line) => line.dish.prepTimeMin)),
     now,
   });
-  const price = priceOrder(
-    lines.map((line) => ({ qty: line.qty, unitPrice: line.dish.price })),
-    eta.distanceKm,
-  );
+  const price = priceOrder(lines.map((line) => ({ qty: line.qty, unitPrice: line.dish.price })));
 
   const violations = constraintViolations(constraints, {
     lines,

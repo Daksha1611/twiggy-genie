@@ -16,7 +16,8 @@
     "db:generate": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:generate",
     "db:migrate": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:migrate",
     "db:reset": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:reset",
-    "db:seed": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:seed"
+    "db:seed": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:seed",
+    "intents:feasibility": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server exec tsx ../../scripts/intent-feasibility.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

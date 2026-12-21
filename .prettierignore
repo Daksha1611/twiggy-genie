@@ -6,3 +6,5 @@ evals/intents
 evals/results
 **/*.md
 apps/server/drizzle
+# Written by scripts/intent-feasibility.ts
+docs/INTENT_FEASIBILITY.md

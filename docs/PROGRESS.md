@@ -26,7 +26,8 @@
 ### Open issues
 
 - ~~Opening hours and testing time~~: decided in Phase 2. The production clock is still open.
-- **Some sample intents cannot be satisfied** by the data (1, 5, 6, 15, 20, 29, 34, and 13 and 27 found in Phase 2).
+- **Some sample intents cannot be satisfied** by the data (5, 15, 20, 29, 34; see
+  `INTENT_FEASIBILITY.md`). Intent 6 names a restaurant that does not exist.
 - **Two injected restaurants** (R007, R077) are not caught by the planned scanner patterns.
 
 ## Phase 1: schema, seed and normalization (done, 2026-12-21)
