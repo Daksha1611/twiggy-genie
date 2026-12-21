@@ -5,3 +5,4 @@ data
 evals/intents
 evals/results
 **/*.md
+apps/server/drizzle

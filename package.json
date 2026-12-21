@@ -12,7 +12,11 @@
     "test": "pnpm --filter @twiggy/shared build && vitest run",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "db:generate": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:generate",
+    "db:migrate": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:migrate",
+    "db:reset": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:reset",
+    "db:seed": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:seed"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

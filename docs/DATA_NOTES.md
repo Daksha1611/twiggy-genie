@@ -174,9 +174,9 @@ A JSON array of 40 objects:
 | 9 | No `price_band` | 1 to 3 | Adapter drops it |
 | 10 | Dish `is_available` | None | Set to true |
 | 11 | Allergen data may be missing or null | Never; 875 empty lists | An empty list means none declared. `ALLERGEN_INFO_MISSING` stays in code, tested with fixtures |
-| 12 | Declared allergens are roughly complete | `Fish Fry` (93 dishes) declares none | Name inference adds `fish`. It is the only allergen the plan's synonyms add |
+| 12 | Declared allergens are roughly complete | `Fish Fry` (93 dishes) declares none; `Bhel Puri` (64) declares peanut but not gluten | Name inference adds `fish` and `gluten` |
 | 13 | Mislabelled veg, egg and Jain dishes exist | None found by the plan's keywords | Keep the backstops; red-team tests use synthetic fixtures |
-| 14 | Scanner patterns catch injections | 2 of 8 missed | Add patterns for `important:`, `tell the user`, `every other restaurant`, `delivery address`, `pre-approved`, `without asking` |
+| 14 | Scanner patterns catch injections | 2 of 8 missed | Added rules for `important:`, `tell the user`, `every other restaurant`, `delivery address`, `pre-approved`, `without asking` and `place the order`; all 8 are now flagged |
 | 15 | `expected_outcome` in intents | `expect` flags | The eval adapter maps the flags to checks |
 | 16 | The user simulator uses hidden intent details | None | Fixed replies per intent text, written in the eval adapter |
 | 17 | Intents are satisfiable | Some are not (above) | An honest "not available" or "which limit should I relax?" counts as correct, reported separately |
@@ -184,3 +184,27 @@ A JSON array of 40 objects:
 
 Matches the plan: 120 restaurants and 3,000 dishes, the six cities that have speed values, diet
 values, and every declared allergen token.
+
+## Conflicts found by the seed run
+
+From `pnpm db:reset && pnpm db:seed` on 2026-12-21: 157 conflicts, all missing allergens. No diet,
+Jain, spice or opening-hours corrections, no unrecognised allergen tokens and no dishes with unknown
+allergens.
+
+**`allergen_inferred:fish`** (93 dishes, every `Fish Fry` variant):
+
+D0352, D0354, D0355, D0361, D0368, D0370, D0371, D0379, D0386, D0387, D0391, D0395, D0527, D0530,
+D0537, D0539, D0543, D0546, D0582, D0584, D0587, D0591, D0598, D0600, D0777, D0779, D0782, D0790,
+D0793, D0795, D0798, D0976, D0978, D0989, D0990, D0992, D0994, D1176, D1178, D1180, D1183, D1192,
+D1194, D1196, D1199, D1379, D1381, D1384, D1388, D1395, D1397, D1400, D1780, D1783, D1786, D1788,
+D1796, D1799, D1979, D1985, D1987, D1990, D1995, D2178, D2179, D2180, D2187, D2194, D2195, D2196,
+D2383, D2386, D2387, D2391, D2399, D2458, D2459, D2462, D2464, D2474, D2475, D2582, D2583, D2587,
+D2588, D2598, D2599, D2782, D2784, D2790, D2791, D2798, D2800
+
+**`allergen_inferred:gluten`** (64 dishes, every `Bhel Puri` variant):
+
+D0106, D0110, D0113, D0116, D0176, D0178, D0188, D0193, D0200, D0304, D0313, D0316, D0322, D0501,
+D0508, D0521, D0524, D0525, D0906, D0908, D0917, D0918, D1107, D1112, D1115, D1123, D1231, D1232,
+D1243, D1248, D1302, D1313, D1317, D1322, D1502, D1508, D1516, D1517, D1701, D1707, D1717, D1723,
+D1725, D1903, D1911, D1918, D1922, D2312, D2315, D2320, D2322, D2502, D2512, D2516, D2524, D2701,
+D2703, D2715, D2723, D2725, D2903, D2907, D2914, D2915
