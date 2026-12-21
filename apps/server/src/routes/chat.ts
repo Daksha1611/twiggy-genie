@@ -2,11 +2,17 @@
  * Genie over HTTP, for the signed-in web app. Replies are an AI SDK UI message stream: text,
  * and the data parts described in `@twiggy/shared` (`GenieData`).
  */
-import { chatConfirmSchema, chatRequestSchema, chatUsualSchema } from '@twiggy/shared';
+import {
+  chatConfirmSchema,
+  chatHistorySchema,
+  chatRequestSchema,
+  chatUsualSchema,
+} from '@twiggy/shared';
 import { createUIMessageStream, pipeUIMessageStreamToResponse, type LanguageModel } from 'ai';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { createConversations, type Conversation } from '../agent/conversations.js';
+import { createChatStore, recordParts } from '../agent/chatStore.js';
+import type { Conversation } from '../agent/conversations.js';
 import {
   greeting,
   orderUsual,
@@ -15,17 +21,19 @@ import {
   runGenie,
   type Emit,
   type GenieEvent,
+  type TurnResult,
 } from '../agent/genie.js';
 import { connectMcp, type McpSession } from '../agent/mcpBridge.js';
 import type { GenieTokens } from '../auth/genieTokens.js';
 import { ctxOf } from '../auth/middleware.js';
 import type { Config } from '../config.js';
+import type { Db } from '../db/client.js';
 import { sendError, statusOf } from '../http/errors.js';
 
 const WINDOW_MS = 10 * 60_000;
 
 /** Sends events as they happen, as UI message stream parts. */
-function stream(res: Response, run: (emit: Emit) => Promise<unknown>): Promise<void> {
+function stream(res: Response, run: (emit: Emit) => Promise<void>): Promise<void> {
   return pipeUIMessageStreamToResponse({
     response: res,
     stream: createUIMessageStream({
@@ -67,12 +75,22 @@ function stream(res: Response, run: (emit: Emit) => Promise<unknown>): Promise<v
   });
 }
 
+/** Which models answered a turn, and nothing of what was said. */
+function logTurn(turn: TurnResult, ms: number) {
+  const counts = new Map<string, number>();
+  for (const name of turn.models) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const who = [...counts].map(([name, n]) => `${name} ×${n}`).join(', ') || 'no model';
+  console.log(`Genie turn: answered by ${who}; ${turn.tools.length} tool calls, ${ms} ms`);
+}
+
 export function chatRoutes({
+  db,
   config,
   model,
   tokens,
   signedIn,
 }: {
+  db: Db;
   config: Config;
   /** Null when no provider has a key. */
   model: LanguageModel | null;
@@ -80,7 +98,7 @@ export function chatRoutes({
   signedIn: RequestHandler;
 }): Router {
   const router = Router();
-  const conversations = createConversations();
+  const store = createChatStore(db);
 
   const limit = rateLimit({
     windowMs: WINDOW_MS,
@@ -99,24 +117,60 @@ export function chatRoutes({
       token: tokens.issue(ctxOf(res).userId),
     });
 
+  interface Open {
+    conversation: Conversation;
+    mcp: McpSession;
+    /**
+     * Streams a turn and stores it: `said` is the user's side, `work` produces Genie's. The turn
+     * is saved before the stream ends, so the next request finds it.
+     */
+    reply(said: string, work: (emit: Emit) => Promise<TurnResult>): Promise<void>;
+  }
+
   /** Runs one turn at a time in a conversation, and closes its MCP session afterwards. */
   async function turn(
     req: Request,
     res: Response,
     conversationId: string,
-    run: (conversation: Conversation, mcp: McpSession) => Promise<void>,
+    run: (open: Open) => Promise<void>,
   ): Promise<void> {
-    const conversation = conversations.get(ctxOf(res).userId, conversationId);
-    if (conversation.busy) {
-      return sendError(res, 409, 'BUSY', 'Still answering your last message.');
-    }
-    conversation.busy = true;
+    const { userId } = ctxOf(res);
+    const release = store.lock(userId, conversationId);
+    if (!release) return sendError(res, 409, 'BUSY', 'Still answering your last message.');
     let mcp: McpSession | undefined;
     try {
+      const { id, conversation } = await store.open(userId, conversationId);
       mcp = await session(req, res);
-      await run(conversation, mcp);
+      await run({
+        conversation,
+        mcp,
+        reply: (said, work) =>
+          stream(res, async (emit) => {
+            const record = recordParts();
+            const before = conversation.turns.at(-1);
+            const started = Date.now();
+            try {
+              logTurn(
+                await work((event) => {
+                  record.add(event);
+                  emit(event);
+                }),
+                Date.now() - started,
+              );
+            } finally {
+              const latest = conversation.turns.at(-1);
+              await store
+                .save(id, conversation, {
+                  said,
+                  parts: record.parts,
+                  turn: latest === before ? undefined : latest,
+                })
+                .catch((error: unknown) => console.error('Chat not saved:', (error as Error).name));
+            }
+          }),
+      });
     } finally {
-      conversation.busy = false;
+      release();
       await mcp?.close();
     }
   }
@@ -128,8 +182,8 @@ export function chatRoutes({
     }
     const gone = new AbortController();
     res.on('close', () => gone.abort());
-    await turn(req, res, conversationId, (conversation, mcp) =>
-      stream(res, (emit) =>
+    await turn(req, res, conversationId, ({ conversation, mcp, reply }) =>
+      reply(message, (emit) =>
         runGenie({ conversation, message, mcp, model, emit, signal: gone.signal }),
       ),
     );
@@ -138,7 +192,7 @@ export function chatRoutes({
   /** The "Yes" button. No model is involved. */
   router.post('/chat/confirm', signedIn, async (req, res) => {
     const body = chatConfirmSchema.parse(req.body);
-    await turn(req, res, body.conversationId ?? 'button', async (conversation, mcp) => {
+    await turn(req, res, body.conversationId ?? 'button', async ({ conversation, mcp, reply }) => {
       const events: GenieEvent[] = [];
       const action = body.confirmation_id
         ? ({ kind: 'order', confirmationId: body.confirmation_id } as const)
@@ -148,10 +202,10 @@ export function chatRoutes({
         const { code, message, hint, details } = outcome.error;
         return sendError(res, statusOf(code), code, message, { hint, details });
       }
-      await stream(res, async (emit) => {
+      const said = action.kind === 'order' ? '(tapped Yes)' : '(tapped Cancel)';
+      await reply(said, async (emit) => {
         events.forEach(emit);
-        const said = action.kind === 'order' ? '(tapped Yes)' : '(tapped Cancel)';
-        await reportAction(outcome, { conversation, mcp, said, emit });
+        return reportAction(outcome, { conversation, mcp, said, emit });
       });
     });
   });
@@ -165,11 +219,16 @@ export function chatRoutes({
     }
   });
 
+  router.get('/chat/history', signedIn, async (req, res) => {
+    const { conversationId } = chatHistorySchema.parse(req.query);
+    res.json(await store.history(ctxOf(res).userId, conversationId));
+  });
+
   /** The "your usual" chip. No model is involved. */
   router.post('/chat/usual', signedIn, limit, async (req, res) => {
     const { conversationId } = chatUsualSchema.parse(req.body);
-    await turn(req, res, conversationId, (conversation, mcp) =>
-      stream(res, (emit) => orderUsual({ conversation, mcp, emit })),
+    await turn(req, res, conversationId, ({ conversation, mcp, reply }) =>
+      reply('My usual, please.', (emit) => orderUsual({ conversation, mcp, emit })),
     );
   });
 

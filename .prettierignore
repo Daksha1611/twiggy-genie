@@ -8,3 +8,5 @@ evals/results
 apps/server/drizzle
 # Written by scripts/intent-feasibility.ts
 docs/INTENT_FEASIBILITY.md
+test-results
+playwright-report

@@ -6,3 +6,4 @@
 **/*.local
 .*
 *.md
+!evals/results/REPORT.md

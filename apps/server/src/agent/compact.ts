@@ -15,24 +15,34 @@ import type {
 } from '@twiggy/shared';
 import type { McpResult } from './mcpBridge.js';
 
-const SHOWN_RESTAURANTS = 4;
-const SHOWN_DISHES = 4;
-const SHOWN_MENU = 40;
+/** A search gives the model this many dishes, as flat rows. */
+export const SHOWN_ROWS = 5;
+const SHOWN_MENU = 30;
 
 /** Arrays with named columns take far fewer tokens than repeated keys. */
-const DISH_COLUMNS = 'dishes are [id, name, price ₹, spice 0-5, diet]';
+const ROW_COLUMNS = '[dish_id, dish, price ₹, spice 0-5, restaurant_id, restaurant, eta_min]';
+const MENU_COLUMNS = '[dish_id, dish, price ₹, spice 0-5]';
 
-const restaurant = (r: SearchRestaurant) => ({
-  id: r.id,
-  name: r.name,
-  cuisines: r.cuisines,
-  rating: r.rating,
-  eta_min: r.eta_min,
-  ...(r.is_open ? {} : { closed: true, opens_at: r.opens_at }),
-  dishes: r.matching_dishes
-    .slice(0, SHOWN_DISHES)
-    .map((d) => [d.id, d.name, d.price, d.spice_level, d.diet_class]),
-});
+/**
+ * The top dishes of a search. The cart's restaurant comes first, for "from the same place"; then
+ * two dishes a place at most, so there is a choice of places while there is room for one.
+ */
+function rows(restaurants: readonly SearchRestaurant[], cartRestaurant?: string) {
+  const places = [...restaurants].sort(
+    (a, b) => Number(b.id === cartRestaurant) - Number(a.id === cartRestaurant),
+  );
+  const picked = new Map<string, unknown[]>();
+  for (const each of [2, SHOWN_ROWS]) {
+    for (const r of places) {
+      const name = r.is_open ? r.name : `${r.name} (closed, opens ${r.opens_at ?? 'later'})`;
+      for (const d of r.matching_dishes.slice(0, each)) {
+        if (picked.size === SHOWN_ROWS) break;
+        picked.set(d.id, [d.id, d.name, d.price, d.spice_level, r.id, name, r.eta_min]);
+      }
+    }
+  }
+  return [...picked.values()];
+}
 
 export const compactCart = (cart: CartView) =>
   cart.restaurant === null
@@ -61,7 +71,11 @@ const shortOrder = (o: OrderView) => ({
 });
 
 /** What the model reads for a tool's result. */
-export function forModel(name: ToolName, result: McpResult): Record<string, unknown> {
+export function forModel(
+  name: ToolName,
+  result: McpResult,
+  cartRestaurant?: string,
+): Record<string, unknown> {
   if (!result.ok) {
     const { code, message, hint, details } = result.error;
     const alternatives = (details.alternatives as { id: string; name: string }[] | undefined)
@@ -75,12 +89,10 @@ export function forModel(name: ToolName, result: McpResult): Record<string, unkn
       const s = data as SearchResult;
       return {
         match: s.match,
-        columns: DISH_COLUMNS,
-        restaurants: s.restaurants.slice(0, SHOWN_RESTAURANTS).map(restaurant),
+        columns: ROW_COLUMNS,
+        rows: rows(s.restaurants, cartRestaurant),
         ...(s.unavailable ? { unavailable: s.unavailable } : {}),
-        ...(s.alternatives.length
-          ? { alternatives: s.alternatives.slice(0, SHOWN_RESTAURANTS).map(restaurant) }
-          : {}),
+        ...(s.alternatives.length ? { alternatives: rows(s.alternatives, cartRestaurant) } : {}),
         ...(s.note ? { note: s.note } : {}),
       };
     }
@@ -89,11 +101,11 @@ export function forModel(name: ToolName, result: McpResult): Record<string, unkn
       return {
         restaurant: { id: m.restaurant.id, name: m.restaurant.name, open: m.restaurant.is_open },
         delivers_to_you: m.delivers_to_you,
-        columns: DISH_COLUMNS,
+        columns: MENU_COLUMNS,
         dishes: m.dishes
           .filter((d) => d.safe_for_you && d.is_available)
           .slice(0, SHOWN_MENU)
-          .map((d) => [d.id, d.name, d.price, d.spice_level, d.diet_class]),
+          .map((d) => [d.id, d.name, d.price, d.spice_level]),
       };
     }
     case 'add_to_cart':
@@ -111,7 +123,7 @@ export function forModel(name: ToolName, result: McpResult): Record<string, unkn
         total: p.total,
         eta_min: p.eta_min,
         requires_reconfirm: p.requires_reconfirm,
-        next: 'Tell the user the items, total and time, and ask for a yes. Do not call more tools.',
+        next: 'Say items, total and time; ask for a yes. No more tools.',
       };
     }
     case 'track_order': {
@@ -122,7 +134,7 @@ export function forModel(name: ToolName, result: McpResult): Record<string, unkn
       const h = data as { orders: OrderView[]; usual?: Usual };
       return {
         ...(h.usual ? { usual: h.usual } : {}),
-        orders: h.orders.slice(0, 3).map(shortOrder),
+        orders: h.orders.slice(0, 2).map(shortOrder),
       };
     }
     default:

@@ -5,14 +5,16 @@
   "type": "module",
   "packageManager": "pnpm@10.33.4",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.22.0"
   },
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm --filter @twiggy/shared build && vitest run",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
+    "test:e2e": "pnpm build && playwright test",
+    "app": "pnpm build && pnpm db:migrate && pnpm db:seed && node apps/server/dist/index.js",
     "db:generate": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:generate",
     "db:migrate": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:migrate",
     "db:reset": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:reset",
@@ -22,6 +24,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "22.20.8",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",

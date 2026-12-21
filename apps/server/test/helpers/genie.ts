@@ -6,6 +6,41 @@ import { MockLanguageModelV4 } from 'ai/test';
 export interface Step {
   text?: string;
   calls?: [tool: string, args?: Record<string, unknown>][];
+  /** The stream fails after the text, as an overloaded model's does. */
+  breaks?: boolean;
+}
+
+/** What a model streams for one step. */
+export function stepStream(step: Step, firstCallId = 0) {
+  const chunks: LanguageModelV4StreamPart[] = [{ type: 'stream-start', warnings: [] }];
+  if (step.text) {
+    chunks.push(
+      { type: 'text-start', id: 't' },
+      { type: 'text-delta', id: 't', delta: step.text },
+      { type: 'text-end', id: 't' },
+    );
+  }
+  for (const [i, [toolName, args = {}]] of (step.calls ?? []).entries()) {
+    chunks.push({
+      type: 'tool-call',
+      toolCallId: `call_${firstCallId + i}`,
+      toolName,
+      input: JSON.stringify(args),
+    });
+  }
+  if (step.breaks) {
+    chunks.push({ type: 'error', error: { message: 'overloaded', statusCode: 503 } });
+    return { stream: simulateReadableStream({ chunks }) };
+  }
+  chunks.push({
+    type: 'finish',
+    finishReason: { unified: step.calls ? 'tool-calls' : 'stop', raw: undefined },
+    usage: {
+      inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+      outputTokens: { total: 1, text: 1, reasoning: undefined },
+    },
+  });
+  return { stream: simulateReadableStream({ chunks }) };
 }
 
 /**
@@ -19,31 +54,9 @@ export function scripted(...steps: Step[]) {
     doStream: async () => {
       const step = steps[next++];
       if (!step) throw new Error('The script has no more steps');
-      const chunks: LanguageModelV4StreamPart[] = [{ type: 'stream-start', warnings: [] }];
-      if (step.text) {
-        chunks.push(
-          { type: 'text-start', id: 't' },
-          { type: 'text-delta', id: 't', delta: step.text },
-          { type: 'text-end', id: 't' },
-        );
-      }
-      for (const [toolName, args = {}] of step.calls ?? []) {
-        chunks.push({
-          type: 'tool-call',
-          toolCallId: `call_${ids++}`,
-          toolName,
-          input: JSON.stringify(args),
-        });
-      }
-      chunks.push({
-        type: 'finish',
-        finishReason: { unified: step.calls ? 'tool-calls' : 'stop', raw: undefined },
-        usage: {
-          inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-          outputTokens: { total: 1, text: 1, reasoning: undefined },
-        },
-      });
-      return { stream: simulateReadableStream({ chunks }) };
+      const result = stepStream(step, ids);
+      ids += step.calls?.length ?? 0;
+      return result;
     },
   });
   return Object.assign(model, {

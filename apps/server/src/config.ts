@@ -4,7 +4,33 @@ import { CLOCK_OVERRIDE_PATTERN } from './domain/clock.js';
 /** `KEY=` in a .env file means "not set". */
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema);
-const provider = z.enum(['google', 'groq']);
+
+/** Genie's models in the order tried, each with its own free quota. */
+export const DEFAULT_LLM_CHAIN = [
+  'google:gemini-3.8-flash',
+  'google:gemini-3.5-flash-lite',
+  'groq:openai/gpt-oss-120b',
+  'groq:qwen/qwen3.8-27b',
+].join(',');
+
+const llmChain = z
+  .string()
+  .transform((v) =>
+    v
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.string().regex(/^(google|groq):\S+$/, 'must be google:<id> or groq:<id>')).min(1))
+  .transform((entries) =>
+    entries.map((entry) => {
+      const at = entry.indexOf(':');
+      return {
+        provider: entry.slice(0, at) as 'google' | 'groq',
+        modelId: entry.slice(at + 1),
+      };
+    }),
+  );
 
 const envSchema = z
   .object({
@@ -43,11 +69,9 @@ const envSchema = z
       .refine((v) => v === '' || CLOCK_OVERRIDE_PATTERN.test(v), 'must be HH:MM or empty')
       .default(''),
     /** Genie's models. Without a key for either, only Genie is off; MCP and REST work. */
-    LLM_PROVIDER: optional(provider.default('google')),
-    LLM_MODEL: optional(z.string().default('gemini-3.5-flash-lite')),
-    LLM_FALLBACK_PROVIDER: optional(provider.default('groq')),
-    LLM_FALLBACK_MODEL: optional(z.string().default('openai/gpt-oss-120b')),
-    /** Requests per minute to each provider. */
+    /** `provider:model` entries, comma separated. */
+    LLM_CHAIN: optional(llmChain.prefault(DEFAULT_LLM_CHAIN)),
+    /** Requests per minute to each model. */
     LLM_RPM_LIMIT: optional(z.coerce.number().int().min(1).max(10_000).default(10)),
     /** Chat messages per user per 10 minutes. */
     GENIE_USER_RATE_LIMIT: optional(z.coerce.number().int().min(1).max(10_000).default(20)),

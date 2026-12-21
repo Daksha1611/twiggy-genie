@@ -24,6 +24,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -265,6 +266,47 @@ export const auditLog = pgTable('audit_log', {
   detail: jsonb('detail').$type<Record<string, unknown>>().notNull(),
   at: timestamptz('at').notNull().defaultNow(),
 });
+
+/** A chat with Genie. `client_id` is the browser's name for it, unique for its user only. */
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    clientId: text('client_id').notNull(),
+    /** What the next turn needs to know: see `Conversation`. */
+    state: jsonb('state').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    unique('conversations_user_client').on(t.userId, t.clientId),
+    index('conversations_user_updated_idx').on(t.userId, t.updatedAt.desc()),
+  ],
+);
+
+export const messages = pgTable(
+  'messages',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    role: text('role').$type<'user' | 'assistant'>().notNull(),
+    content: text('content').notNull().default(''),
+    /** What the chat page shows for it: text, tool calls and cards. */
+    parts: jsonb('parts').$type<unknown[]>().notNull().default([]),
+    /** For an assistant message: the whole turn as the model is sent it later. */
+    model: jsonb('model').$type<unknown[]>(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('messages_conversation_idx').on(t.conversationId, t.id),
+    check('messages_role', sql`${t.role} in ('user', 'assistant')`),
+  ],
+);
 
 export const groupOrders = pgTable('group_orders', {
   id: uuid('id').primaryKey().defaultRandom(),

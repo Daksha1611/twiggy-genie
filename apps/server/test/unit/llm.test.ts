@@ -2,6 +2,7 @@
 import type {
   LanguageModelV4,
   LanguageModelV4CallOptions,
+  LanguageModelV4Prompt,
   LanguageModelV4StreamPart,
 } from '@ai-sdk/provider';
 import { APICallError, generateText, simulateReadableStream } from 'ai';
@@ -12,6 +13,8 @@ import {
   createFallbackModel,
   createLlm,
   GenieBusyError,
+  promptFor,
+  providerOptionsFor,
   retryAfterMs,
 } from '../../src/agent/llm.js';
 import { testConfig } from '../helpers/config.js';
@@ -79,31 +82,42 @@ const ask = async (model: LanguageModelV4) =>
   (await generateText({ model, prompt: 'hi', maxRetries: 0 })).text;
 
 describe('a 429', () => {
-  it('is retried after the time the provider names', async () => {
+  it('goes to the next model at once', async () => {
     const w = world();
     const first = provider('first', [apiError(429, { headers: { 'retry-after': '7' } })]);
-    const second = provider('second');
-
-    expect(await ask(w.model(first, second))).toBe('first');
-    expect(w.sleeps).toEqual([7000]);
-    expect(second.doGenerateCalls).toHaveLength(0);
-  });
-
-  it('goes to the fallback at once when the wait named is long', async () => {
-    const w = world();
-    const first = provider('first', [apiError(429, { headers: { 'retry-after': '900' } })]);
 
     expect(await ask(w.model(first, provider('second')))).toBe('second');
     expect(w.sleeps).toEqual([]);
+    expect(first.doGenerateCalls).toHaveLength(1);
   });
 
-  it('goes to the fallback after two retries', async () => {
+  it('is retried after the time the provider names when there is no other model', async () => {
+    const w = world();
+    const first = provider('first', [apiError(429, { headers: { 'retry-after': '7' } })]);
+
+    expect(await ask(w.model(first))).toBe('first');
+    expect(w.sleeps).toEqual([7000]);
+  });
+
+  it('keeps the model out until that time', async () => {
+    const w = world();
+    const first = provider('first', [apiError(429, { headers: { 'retry-after': '900' } })]);
+    const model = w.model(first, provider('second'));
+
+    expect(await ask(model)).toBe('second');
+    w.wait(600_000);
+    expect(await ask(model)).toBe('second');
+    w.wait(301_000);
+    expect(await ask(model)).toBe('first');
+  });
+
+  it('twice over is not asked a third time', async () => {
     const w = world();
     const limited = apiError(429, { headers: { 'retry-after': '1' } });
-    const first = provider('first', [limited, limited, limited, limited]);
+    const first = provider('first', [limited, limited, limited]);
 
-    expect(await ask(w.model(first, provider('second')))).toBe('second');
-    expect(first.doGenerateCalls).toHaveLength(3);
+    await expect(ask(w.model(first))).rejects.toThrow(BUSY_MESSAGE);
+    expect(first.doGenerateCalls).toHaveLength(2);
   });
 
   it('for the day keeps that provider out of the next request too', async () => {
@@ -132,12 +146,12 @@ describe('a 429', () => {
 });
 
 describe('other failures', () => {
-  it('retries an overloaded provider once, then falls back', async () => {
+  it('goes to the next model at once when one is overloaded', async () => {
     const w = world();
     const first = provider('first', [apiError(503), apiError(503)]);
 
     expect(await ask(w.model(first, provider('second')))).toBe('second');
-    expect(first.doGenerateCalls).toHaveLength(2);
+    expect(first.doGenerateCalls).toHaveLength(1);
   });
 
   it('retries a badly written tool call', async () => {
@@ -197,7 +211,7 @@ describe('a failure reported inside the stream, before any output', () => {
     const seen: LanguageModelV4StreamPart[] = [];
     for await (const part of stream) seen.push(part);
     expect(seen).toEqual(hello);
-    expect(first.doStreamCalls).toHaveLength(2);
+    expect(first.doStreamCalls).toHaveLength(1);
     expect(w.logs[0]).toBe('LLM first failed: 503 high demand');
   });
 
@@ -211,6 +225,37 @@ describe('a failure reported inside the stream, before any output', () => {
         .model(limited)
         .doStream({} as LanguageModelV4CallOptions),
     ).rejects.toThrow(BUSY_MESSAGE);
+  });
+});
+
+describe('a model that breaks off after it has begun', () => {
+  it('is passed over for the next request', async () => {
+    const chunks: LanguageModelV4StreamPart[] = [
+      { type: 'text-start', id: 't' },
+      { type: 'text-delta', id: 't', delta: 'Here is' },
+      { type: 'error', error: { message: 'overloaded', statusCode: 503 } },
+    ];
+    const first = new MockLanguageModelV4({
+      modelId: 'first',
+      doStream: async () => ({ stream: simulateReadableStream({ chunks }) }),
+    });
+    const second = new MockLanguageModelV4({
+      modelId: 'second',
+      doStream: async () => ({ stream: simulateReadableStream({ chunks: [] }) }),
+    });
+    const w = world();
+    const model = w.model(first, second);
+    const read = async () => {
+      const { stream } = await model.doStream({ prompt: [] });
+      for await (const part of stream) void part;
+    };
+
+    await read();
+    await read();
+
+    expect(first.doStreamCalls).toHaveLength(1);
+    expect(second.doStreamCalls).toHaveLength(1);
+    expect(w.logs.join()).toContain('first broke off');
   });
 });
 
@@ -239,21 +284,108 @@ describe('a provider that says nothing', () => {
   });
 });
 
-describe('the requests per minute', () => {
-  it('is waited for when that takes a moment, and passed to the fallback when not', async () => {
-    const w = world(2);
-    const first = provider('first');
+describe('a model that failed lately', () => {
+  it('is passed over for a while, twice as long if it fails again', async () => {
+    const w = world();
+    const first = provider('first', [apiError(503), apiError(503)]);
     const model = w.model(first, provider('second'));
+    const calls = () => first.doGenerateCalls.length;
 
+    await ask(model);
+    w.wait(59_000);
+    await ask(model);
+    expect(calls()).toBe(1);
+
+    w.wait(2_000);
+    await ask(model);
+    expect(calls()).toBe(2);
+
+    w.wait(61_000);
+    await ask(model);
+    expect(calls()).toBe(2);
+    w.wait(60_000);
     expect(await ask(model)).toBe('first');
+  });
+
+  it('is still asked when nothing else is left', async () => {
+    const w = world();
+    const first = provider('first', [apiError(503)]);
+    const second = provider('second', [null, apiError(503)]);
+    const model = w.model(first, second);
+
+    expect(await ask(model)).toBe('second');
+    expect(await ask(model)).toBe('first');
+    expect(w.sleeps).toEqual([]);
+  });
+
+  it('is one of a chain, asked in order until one answers', async () => {
+    const w = world();
+    const down = (name: string) => provider(name, [apiError(503)]);
+    const models = [down('a'), down('b'), down('c'), provider('d')];
+
+    expect(await ask(w.model(...models))).toBe('d');
+    expect(models.map((m) => m.doGenerateCalls.length)).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe('the requests per minute', () => {
+  it('sends the request to the next model rather than waiting', async () => {
+    const w = world(2);
+    const model = w.model(provider('first'), provider('second'));
+
+    expect([await ask(model), await ask(model), await ask(model)]).toEqual([
+      'first',
+      'first',
+      'second',
+    ]);
+    expect(w.sleeps).toEqual([]);
+  });
+
+  it('is waited for when there is no other model and it takes a moment', async () => {
+    const w = world(2);
+    const model = w.model(provider('first'));
+
+    await ask(model);
     w.wait(45_000);
-    expect(await ask(model)).toBe('first');
+    await ask(model);
     // The first request leaves the window in 15 s: worth waiting.
-    expect(await ask(model)).toBe('first');
+    await ask(model);
     expect(w.sleeps).toEqual([15_000]);
     // The next does not for 45 s: too long.
-    expect(await ask(model)).toBe('second');
-    expect(w.sleeps).toEqual([15_000]);
+    await expect(ask(model)).rejects.toThrow(BUSY_MESSAGE);
+  });
+});
+
+describe('the conversation as each model reads it', () => {
+  const call = (model?: string) => ({
+    type: 'tool-call' as const,
+    toolCallId: 'c1',
+    toolName: 'view_cart',
+    input: {},
+    ...(model
+      ? { providerOptions: { twiggy: { model }, google: { thoughtSignature: 'own' } } }
+      : {}),
+  });
+  const prompt = (part: ReturnType<typeof call>): LanguageModelV4Prompt => [
+    {
+      role: 'assistant',
+      content: [{ type: 'reasoning', text: 'let me think' }, part],
+    },
+  ];
+  const signature = (name: string, model?: string) => {
+    const [message] = promptFor(prompt(call(model)), name);
+    const parts = message!.content as { type: string; providerOptions?: Record<string, object> }[];
+    expect(parts.map((p) => p.type)).toEqual(['tool-call']);
+    return parts[0]!.providerOptions?.google;
+  };
+
+  it('has no reasoning, and Gemini is told which calls it did not sign', () => {
+    const skip = { thoughtSignature: 'skip_thought_signature_validator' };
+
+    expect(signature('google:lite', 'google:lite')).toEqual({ thoughtSignature: 'own' });
+    expect(signature('google:lite', 'google:flash')).toEqual(skip);
+    expect(signature('google:lite')).toEqual(skip);
+    expect(signature('groq:other')).toBeUndefined();
   });
 });
 
@@ -271,11 +403,36 @@ describe('the wait a provider names', () => {
 });
 
 describe('the configured providers', () => {
-  it('are only those with a key', () => {
+  it('are those of the chain that have a key, in its order', () => {
     expect(createLlm(testConfig())).toBeNull();
-    expect(createLlm(testConfig({ GROQ_API_KEY: 'x' }))?.modelId).toBe('openai/gpt-oss-120b');
+    expect(createLlm(testConfig({ GROQ_API_KEY: 'x' }))?.modelId).toBe(
+      'openai/gpt-oss-120b then qwen/qwen3.8-27b',
+    );
     expect(
       createLlm(testConfig({ GOOGLE_GENERATIVE_AI_API_KEY: 'x', GROQ_API_KEY: 'y' }))?.modelId,
-    ).toBe('gemini-3.5-flash-lite then openai/gpt-oss-120b');
+    ).toBe(
+      'gemini-3.8-flash then gemini-3.5-flash-lite then openai/gpt-oss-120b then qwen/qwen3.8-27b',
+    );
+  });
+
+  it('can be named by LLM_CHAIN', () => {
+    const chain = testConfig({ LLM_CHAIN: ' groq:a/b , google:c ', GROQ_API_KEY: 'x' });
+    expect(chain.LLM_CHAIN).toEqual([
+      { provider: 'groq', modelId: 'a/b' },
+      { provider: 'google', modelId: 'c' },
+    ]);
+    expect(() => testConfig({ LLM_CHAIN: 'openai:gpt' })).toThrow();
+  });
+
+  it('each get their own reasoning setting', () => {
+    expect(providerOptionsFor('google', 'gemini-3.5-flash-lite')).toEqual({
+      google: { thinkingConfig: { thinkingLevel: 'minimal' } },
+    });
+    expect(providerOptionsFor('google', 'gemini-3.8-flash')).toEqual({
+      google: { thinkingConfig: { thinkingLevel: 'low' } },
+    });
+    expect(providerOptionsFor('groq', 'qwen/qwen3.8-27b')).toEqual({
+      groq: { reasoningEffort: 'none' },
+    });
   });
 });

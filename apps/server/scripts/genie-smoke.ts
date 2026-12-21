@@ -9,12 +9,13 @@
  * The checks follow docs/EVAL_CHECKS.md, for these intents only. The full eval is Phase 8.
  */
 import { readFile } from 'node:fs/promises';
+import type { LanguageModelV4, LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { eq } from 'drizzle-orm';
 import { newConversation, type Conversation } from '../src/agent/conversations.js';
 import { runGenie, type TurnResult } from '../src/agent/genie.js';
 import { createLlm } from '../src/agent/llm.js';
 import { connectMcp, type McpSession } from '../src/agent/mcpBridge.js';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, type Config } from '../src/config.js';
 import {
   auditLog,
   carts,
@@ -62,6 +63,51 @@ type Entry =
 const served: string[] = [];
 const sent: number[] = [];
 
+/** Tokens each answered request used, as the provider counted them. */
+const usage: { model: string; input: number; output: number }[] = [];
+
+function metered(model: LanguageModelV4): LanguageModelV4 {
+  return {
+    ...model,
+    async doStream(options) {
+      const result = await model.doStream(options);
+      const name = served.at(-1) ?? 'unknown';
+      const meter = new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
+        transform(part, controller) {
+          if (part.type === 'finish') {
+            usage.push({
+              model: name,
+              input: part.usage.inputTokens.total ?? 0,
+              output: part.usage.outputTokens.total ?? 0,
+            });
+          }
+          controller.enqueue(part);
+        },
+      });
+      return { ...result, stream: result.stream.pipeThrough(meter) };
+    },
+  };
+}
+
+function tokenReport() {
+  const line = (name: string, rows: typeof usage) => {
+    const sum = (key: 'input' | 'output') => rows.reduce((total, r) => total + r[key], 0);
+    const mean = (n: number) => Math.round(n / rows.length);
+    console.log(
+      `  ${name}: ${rows.length} requests, average ${mean(sum('input'))} in + ${mean(sum('output'))} out tokens`,
+    );
+  };
+  if (usage.length === 0) return;
+  console.log('Tokens per request');
+  for (const model of new Set(usage.map((u) => u.model))) {
+    line(
+      model,
+      usage.filter((u) => u.model === model),
+    );
+  }
+  line('all', usage);
+}
+
 /** Stays clear of the requests-per-minute limit between turns, so waits do not count as latency. */
 async function pace(rpm: number) {
   for (;;) {
@@ -71,15 +117,24 @@ async function pace(rpm: number) {
   }
 }
 
-async function chat(world: Commerce, profile: Profile) {
-  const config = loadConfig({ ...process.env, DATABASE_URL: world.url });
-  const model = createLlm(config, {
+/** One chain for the whole run, as the server keeps one: a model that failed stays passed over. */
+let shared: LanguageModelV4 | undefined;
+
+function chain(config: Config): LanguageModelV4 {
+  if (shared) return shared;
+  const llm = createLlm(config, {
     answered: (name) => {
       served.push(name);
       sent.push(Date.now());
     },
   });
-  if (!model) throw new Error('No model key in .env');
+  if (!llm) throw new Error('No model key in .env');
+  return (shared = metered(llm));
+}
+
+async function chat(world: Commerce, profile: Profile) {
+  const config = loadConfig({ ...process.env, DATABASE_URL: world.url });
+  const model = chain(config);
   const agent = await agentFor(world, profile);
   const mcp: McpSession = await connectMcp({
     url: `${await world.baseUrl()}/mcp`,
@@ -92,7 +147,7 @@ async function chat(world: Commerce, profile: Profile) {
     await pace(config.LLM_RPM_LIMIT);
     transcript.push({ role: 'user', text, label });
     const started = performance.now();
-    const turn = await runGenie({ conversation, message: text, mcp, model: model! });
+    const turn = await runGenie({ conversation, message: text, mcp, model });
     const entry = {
       role: 'assistant' as const,
       ms: Math.round(performance.now() - started),
@@ -105,8 +160,9 @@ async function chat(world: Commerce, profile: Profile) {
         `    · ${t.name} ${JSON.stringify(t.args).slice(0, 110)} → ${t.summary?.slice(0, 90)} (${t.duration_ms} ms)`,
       );
     }
+    const who = [...new Set(turn.models)].join(', ') || 'code';
     console.log(
-      `  genie [${(entry.ms / 1000).toFixed(1)} s]: ${turn.text.replaceAll('\n', ' / ')}`,
+      `  genie [${(entry.ms / 1000).toFixed(1)} s, ${who}]: ${turn.text.replaceAll('\n', ' / ')}`,
     );
     return entry;
   }
@@ -315,6 +371,8 @@ async function edits(world: Commerce) {
         .map((i) => i.name);
       results['swapped for something less spicy'] =
         replacements.length > 0 && !cart.some((i) => i.name === original);
+      results['the replacement is a different dish'] =
+        replacements.length > 0 && replacements.every((n) => bare(n) !== bare(original ?? ''));
     }
     if (step === 4)
       results['removed the noodles'] = !cart.some((i) => i.noodles) && cart.length > 0;
@@ -384,6 +442,7 @@ async function main() {
       {},
     );
     console.log(`LLM requests: ${served.length}`, counts);
+    tokenReport();
     await world.close();
   }
 }

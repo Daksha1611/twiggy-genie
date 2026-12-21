@@ -18,12 +18,15 @@ import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chat.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { evalRoutes } from './routes/eval.js';
+import { reportRoutes } from './routes/report.js';
 import { profileRoutes } from './routes/profile.js';
 import { streamRoutes } from './routes/stream.js';
 import { tokenRoutes } from './routes/tokens.js';
 
-/** The built web app is copied here by the Dockerfile. */
-const publicDir = fileURLToPath(new URL('../public', import.meta.url));
+/** The built web app: copied beside the server by the Dockerfile, or where Vite leaves it. */
+const webDir = ['../public', '../../web/dist']
+  .map((path) => fileURLToPath(new URL(path, import.meta.url)))
+  .find((path) => existsSync(`${path}/index.html`));
 
 /** Requests allowed per address. */
 export const RATE_LIMITS = {
@@ -57,7 +60,9 @@ export function createApp({
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
-  app.use(helmet());
+  // Upgrading to HTTPS would break a page served over plain HTTP, as it is on a developer's machine.
+  const upgrade = config.NODE_ENV === 'production' ? [] : null;
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: upgrade } } }));
   // Browsers from other origins get no CORS headers unless listed. Other clients send no Origin.
   app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
 
@@ -90,13 +95,20 @@ export function createApp({
   api.use(profileRoutes(db, signedIn));
   api.use('/mcp-tokens', tokenRoutes(db, config, signedIn));
   api.use(commerceRoutes(services, signedIn));
+  api.use(reportRoutes(signedIn));
   api.use(streamRoutes(services.bus, signedIn));
-  api.use(chatRoutes({ config, model, tokens: genieTokens, signedIn }));
+  api.use(chatRoutes({ db, config, model, tokens: genieTokens, signedIn }));
   api.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'There is no such route.'));
   app.use('/api', api);
 
-  if (existsSync(publicDir)) {
-    app.use(express.static(publicDir));
+  if (webDir) {
+    app.use(express.static(webDir));
+    // Any other page address belongs to the web app's own router.
+    app.use((req, res, next) => {
+      const page = req.method === 'GET' && req.accepts(['json', 'html']) === 'html';
+      if (!page || /^\/(api|mcp|healthz)(\/|$)/.test(req.path)) return next();
+      res.sendFile('index.html', { root: webDir });
+    });
   }
 
   app.use(errorHandler);

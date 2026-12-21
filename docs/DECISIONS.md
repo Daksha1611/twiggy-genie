@@ -298,3 +298,56 @@
   and with them what a typed yes referred to; the cart and orders stay.
 - **Messages written by code are in English**, whatever language the user writes.
 
+## Phase 7: a faster free LLM setup, then the web UI (2026-12-21)
+
+Where this differs from the Phase 6 notes above, this is what the code does now.
+
+### The model chain
+
+- `LLM_CHAIN` (replacing the four `LLM_*` model settings) lists `provider:model` in the order asked:
+  `google:gemini-3.8-flash`, `google:gemini-3.5-flash-lite`, `groq:openai/gpt-oss-120b`,
+  `groq:qwen/qwen3.8-27b`. The order was the owner's.
+- Limits as published on 2026-12-21: each Groq model 10 requests and 8,000 tokens a minute, 100
+  requests and 200,000 tokens a day. Google says these Gemini models are free of charge but
+  publishes no limits per model.
+- On a 429, 503 or 8 s of silence the next model is asked. A failed model is passed over for 60 s,
+  doubling to 10 minutes while it keeps failing, and is still asked if nothing else is left.
+- A model that breaks off in mid-reply is cooled too, and the turn is asked once more, **only if it
+  has changed nothing yet**. If the cart had changed, code previews it and says so instead.
+- A cart changed but not previewed by the model is previewed by code. A preview places nothing.
+- Every turn logs which models answered; never the request or a key.
+- **Gemini 3.8 Flash did not answer once in the live runs** (503 or silence). It costs up to 8 s each
+  time it is tried again. Removing it from `LLM_CHAIN` removes that cost.
+
+### Fewer tokens
+
+- Genie's own one-line tool descriptions and slimmer input schemas. The MCP server's are unchanged.
+- Results are cut to what the next step needs: a search is 5 rows, the cart's restaurant first.
+- The model is sent the last 4 turns, only the newest with its tool calls, and the cart and stated
+  limits as one fresh tool result.
+
+### Chat history
+
+- Tables `conversations` and `messages` (migration `0004_chat_history`), always read by user id.
+  `GET /api/chat/history` returns a chat as it was shown. A typed yes still works after a restart,
+  until the preview expires.
+
+### "Something less spicy"
+
+- A tool of Genie's own, `swap_for_milder`, so the choice is code's: a **different** milder dish
+  from the same restaurant; if there is none and the cart holds only that dish, other restaurants
+  are offered and the user chooses; a milder version of the same dish is the last resort.
+
+### Web app
+
+- React, Vite and Tailwind 4, served by the API server from one origin. Components are written by
+  hand in the shadcn/ui manner rather than generated, and the chat stream is read by a short reader
+  of our own instead of `useChat`, since three routes stream and buttons are not messages.
+- One `EventSource` for the whole app; each panel reads its data again when told it changed, and on
+  reconnect.
+- Replies are Markdown with links and images removed: they can quote restaurant data.
+- `upgrade-insecure-requests` is sent only in production, so plain HTTP works on a developer machine.
+- react-router 8 needs Node 22.22, so `engines` says so.
+- The Connect page names the MCP clients it gives settings for, as the README does.
+- Browser tests run the real server with a scripted model, so they cost no quota (`e2e/`).
+

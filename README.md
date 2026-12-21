@@ -10,12 +10,33 @@ guide comes with deployment; `PLAN` phases and their status are in
 cp .env.example .env    # set DB_PORT and both URLs if 5432 is taken
 docker compose up -d --wait db
 pnpm i
-pnpm db:reset && pnpm db:seed
-pnpm test
-pnpm --filter @twiggy/server dev    # http://localhost:3000
+pnpm app                            # builds, migrates, seeds; http://localhost:3000
 ```
 
-The database tests run only when `TEST_DATABASE_URL` is set (see `.env.example`).
+Set `CLOCK_OVERRIDE_IST=16:00` in `.env`, or before `pnpm app`, to order at any hour: by the real
+clock few restaurants are open late at night.
+
+For development, run these two and open <http://localhost:5173>:
+
+```
+pnpm --filter @twiggy/server dev
+pnpm --filter @twiggy/web dev
+```
+
+Tests:
+
+```
+pnpm test                                # the database tests need TEST_DATABASE_URL
+npx playwright install chromium          # once
+pnpm test:e2e                            # in the browser; needs TEST_DATABASE_URL, costs no quota
+```
+
+## The web app
+
+Sign up, fill in your profile, and chat. Replies stream in, each tool call can be opened, an order
+is shown with its safety receipt before the Yes button, and delivery is tracked live. The cart
+panel also follows changes made by an outside agent. **Connect** makes MCP tokens and shows the
+client settings; **Evals** shows the latest report once there is one.
 
 ## Get a test token
 
@@ -86,8 +107,9 @@ from its README)
 ## Genie (the chat agent)
 
 Genie orders through the same `/mcp` tools as any other client. It needs a free key in `.env`:
-`GOOGLE_GENERATIVE_AI_API_KEY` (Gemini) and, as the fallback, `GROQ_API_KEY`. With neither, chat
-answers `GENIE_UNAVAILABLE` and everything else works.
+`GOOGLE_GENERATIVE_AI_API_KEY` (Gemini), `GROQ_API_KEY`, or better both. With neither, chat answers
+`GENIE_UNAVAILABLE` and everything else works. `LLM_CHAIN` names the models in the order they are
+tried; one that is overloaded or out of quota is passed over for a while.
 
 **The model cannot place or cancel an order**: it is not given those tools. An order is placed when
 the user taps Yes (`/api/chat/confirm`) or types a plain yes ("yes", "haan", "theek hai") right
@@ -99,10 +121,11 @@ after the preview, which code reads, not the model. Above ₹2,000 or the budget
 | `POST /api/chat/confirm` | `{conversationId?, confirmation_id}` or `{cancel_order_id}`: the Yes button |
 | `GET /api/chat/greeting` | A greeting, with "your usual" when there is one |
 | `POST /api/chat/usual` | `{conversationId}`: puts the usual in the cart and previews it |
+| `GET /api/chat/history` | The latest chat, or `?conversationId=`, as it was shown |
 
 The streamed replies are [AI SDK UI message streams](https://ai-sdk.dev): text parts, and data parts
 `tool` (name, arguments, status, duration, summary), `cart`, `preview`, `reconfirm`, `order`,
-`question`, `cancel` and `cancelled`, typed in `packages/shared/src/genie.ts`.
+`question`, `cancel`, `cancelled` and `busy`, typed in `packages/shared/src/genie.ts`.
 
 `pnpm genie:smoke` runs five sample intents and a conversation of edits against the real models
 (about 45 requests of your free quota; needs `TEST_DATABASE_URL`).

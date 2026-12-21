@@ -14,6 +14,8 @@ COPY packages packages
 RUN pnpm --filter "@twiggy/server..." --filter "@twiggy/web..." build
 RUN pnpm --filter @twiggy/server deploy --legacy --prod /out
 RUN cp -r apps/web/dist /out/public
+# The Evals page shows the report, once one has been written.
+COPY evals/results /out/evals/results
 
 FROM node:22-alpine
 ENV NODE_ENV=production PORT=3000

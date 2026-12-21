@@ -451,3 +451,6 @@ export const chatConfirmSchema = z
   });
 
 export const chatUsualSchema = z.strictObject({ conversationId });
+
+/** Without an id, the chat used last. */
+export const chatHistorySchema = z.strictObject({ conversationId: conversationId.optional() });

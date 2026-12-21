@@ -5,3 +5,7 @@ coverage/
 .env
 *.local
 data/raw/*.zip
+
+# Playwright output
+test-results/
+playwright-report/

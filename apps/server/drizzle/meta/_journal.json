@@ -29,6 +29,13 @@
       "when": 1797862362128,
       "tag": "0003_session_version",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797874013685,
+      "tag": "0004_chat_history",
+      "breakpoints": true
     }
   ]
 }

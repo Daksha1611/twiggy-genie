@@ -72,13 +72,61 @@ describe.skipIf(!TEST_URL)('Genie', () => {
 
   const placed = (agent: Agent) => ordersOf(world, agent);
 
+  it('previews a cart the model changed and did not preview, so there is a card to say yes to', async () => {
+    const model = scripted(
+      { calls: [['add_to_cart', { dish_id: cheap().dish.id }]] },
+      { text: 'Added. Should I place the order?' },
+    );
+    const { agent, say, conversation, events } = await chat(model);
+    const turn = await say('a snack');
+
+    expect(turn.tools.map((t) => t.name)).toEqual(['get_profile', 'add_to_cart', 'preview_order']);
+    expect(events.filter((e) => e.type === 'preview')).toHaveLength(1);
+    expect(conversation.pending).toMatchObject({ kind: 'order' });
+    expect(await placed(agent)).toHaveLength(0);
+
+    await say('yes');
+    expect(await placed(agent)).toHaveLength(1);
+  });
+
+  describe('a model that breaks off in mid-reply', () => {
+    const broken: Step = { text: 'Here is ', breaks: true };
+
+    it('is asked again while the turn has changed nothing', async () => {
+      const model = scripted(broken, ...buildCart(cheap().dish.id));
+      const { say, conversation } = await chat(model);
+      const turn = await say('a snack');
+
+      expect(turn.text).not.toContain('Something went wrong');
+      expect(conversation.pending).toMatchObject({ kind: 'order' });
+    });
+
+    it('is not asked again once the cart has changed, and the cart is shown', async () => {
+      const model = scripted({ calls: [['add_to_cart', { dish_id: cheap().dish.id }]] }, broken);
+      const { agent, say, events } = await chat(model);
+      const turn = await say('a snack');
+
+      expect(model.doStreamCalls).toHaveLength(2);
+      expect(turn.tools.map((t) => t.name)).toEqual([
+        'get_profile',
+        'add_to_cart',
+        'preview_order',
+      ]);
+      expect(events.filter((e) => e.type === 'preview')).toHaveLength(1);
+      expect(turn.text).toContain('check the items');
+      expect(await placed(agent)).toHaveLength(0);
+    });
+  });
+
   describe('the tools the model is given', () => {
     it('never include place_order or cancel_order', async () => {
       const model = scripted({ text: 'Hello.' });
       const { say } = await chat(model);
       await say('hi');
 
-      expect(model.offered().sort()).toEqual([...GENIE_TOOLS, 'ask_user', 'request_cancel'].sort());
+      expect(model.offered().sort()).toEqual(
+        [...GENIE_TOOLS, 'ask_user', 'request_cancel', 'swap_for_milder'].sort(),
+      );
       expect(model.offered()).not.toContain('place_order');
       expect(model.offered()).not.toContain('cancel_order');
     });

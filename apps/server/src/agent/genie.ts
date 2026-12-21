@@ -8,10 +8,13 @@
 import type {
   CartView,
   GenieData,
+  MenuView,
+  OrderConstraints,
   OrderView,
   PlaceOutput,
   PreviewView,
   ProfileOutput,
+  SearchResult,
   ToolError,
   ToolName,
   TrackView,
@@ -29,16 +32,20 @@ import {
   type ToolSet,
 } from 'ai';
 import { z } from 'zod';
-import { forModel, summarize } from './compact.js';
+import { compactCart, forModel, summarize } from './compact.js';
 import { confirmIntent } from './confirmIntent.js';
 import { remember, type Conversation, type Pending } from './conversations.js';
-import { BUSY_MESSAGE, GenieBusyError, PROVIDER_OPTIONS } from './llm.js';
+import { BUSY_MESSAGE, GenieBusyError } from './llm.js';
 import { GENIE_TOOLS, withoutBlanks, type McpResult, type McpSession } from './mcpBridge.js';
 import { systemPrompt } from './prompt.js';
+import { baseName, fits, milderChoices } from './swap.js';
+import { GENIE_DESCRIPTIONS, slimSchema } from './toolShapes.js';
 import { usualSummary } from './usual.js';
 
 export const MAX_STEPS = 8;
-const MAX_OUTPUT_TOKENS = 1024;
+const MAX_OUTPUT_TOKENS = 700;
+/** How many past turns the model is sent. */
+export const HISTORY_TURNS = 4;
 
 export type GenieEvent =
   | { type: 'text'; text: string }
@@ -52,11 +59,13 @@ export interface TurnResult {
   /** Every tool call of the turn, in order, as finished. */
   tools: GenieData['tool'][];
   asked: boolean;
+  /** The model that answered each request of the turn; empty when code did it all. */
+  models: string[];
 }
 
 /** Passes events on and keeps what the turn said and did. */
 function recorder(emit: Emit) {
-  const result: TurnResult = { text: '', tools: [], asked: false };
+  const result: TurnResult = { text: '', tools: [], asked: false, models: [] };
   return {
     result,
     say(text: string) {
@@ -219,6 +228,10 @@ interface TurnState {
   answering: boolean;
   /** Something asked for this turn could not be had, which is worth a new question. */
   blocked?: boolean;
+  /** Where the cart's food is from, so a search can show that place first. */
+  cartRestaurant?: string;
+  /** The cart was changed and has something in it that no preview has been asked for. */
+  unshown?: boolean;
 }
 
 /** Changing these after asking would pre-empt the answer. */
@@ -247,12 +260,6 @@ const waiting = (): McpResult => ({
   duration_ms: 0,
 });
 
-/** What the model reads for a search, or anything else, plus what to do with it in Genie. */
-const GENIE_NOTES: Partial<Record<ToolName, string>> = {
-  preview_order:
-    ' In this chat you do not place orders: after the preview, ask the user to reply "yes" or tap Yes.',
-};
-
 /**
  * Models like to pass the profile's budget as a limit of the request, which refuses the order the
  * user asked for instead of asking them twice, as going over budget should. It is dropped unless
@@ -276,7 +283,7 @@ function toolsFor(
   turn: TurnState,
   out: Recorder,
   user: { budget: number; said: string },
-): ToolSet {
+): { tools: ToolSet; showCart: () => Promise<McpResult> } {
   async function run(name: ToolName, input: unknown, id: string): Promise<McpResult> {
     if (turn.question && CHANGES.includes(name)) return waiting();
     let args = withoutBlanks(input);
@@ -286,7 +293,10 @@ function toolsFor(
       turn.blocked = true;
     }
     if (CART_CHANGES.includes(name) && result.ok) {
-      out.data('cart', (result.data as { cart: CartView }).cart);
+      const { cart } = result.data as { cart: CartView };
+      turn.cartRestaurant = cart.restaurant?.id;
+      turn.unshown = cart.items.length > 0;
+      out.data('cart', cart);
       // A preview made before the change no longer matches the cart.
       turn.pending = undefined;
       turn.preview = undefined;
@@ -294,8 +304,10 @@ function toolsFor(
         conversation.lastDishId = args.dish_id;
       }
     }
+    if (name === 'preview_order') turn.unshown = false;
     if (name === 'preview_order' && result.ok) {
       const preview = result.data as unknown as PreviewView;
+      conversation.constraints = args.constraints as OrderConstraints | undefined;
       turn.preview = preview;
       turn.pending = {
         kind: 'order',
@@ -312,15 +324,13 @@ function toolsFor(
   for (const listed of mcp.tools) {
     const name = GENIE_TOOLS.find((allowed) => allowed === listed.name);
     if (!name) continue;
-    const schema = { ...listed.inputSchema };
-    delete schema.$schema;
     tools[name] = dynamicTool({
-      description: (listed.description ?? '') + (GENIE_NOTES[name] ?? ''),
-      inputSchema: jsonSchema(schema),
+      description: GENIE_DESCRIPTIONS[name],
+      inputSchema: jsonSchema(slimSchema(name, listed.inputSchema)),
       execute: (input, { toolCallId }) => run(name, input, toolCallId),
       toModelOutput: ({ output }) => ({
         type: 'json',
-        value: forModel(name, output as McpResult) as never,
+        value: forModel(name, output as McpResult, turn.cartRestaurant) as never,
       }),
     });
   }
@@ -328,6 +338,14 @@ function toolsFor(
   /** A tool of Genie's own, shown in the trace like the others. */
   const local = (id: string, name: string, args: Record<string, unknown>, summary: string) =>
     out.tool({ id, name, args, status: 'done', duration_ms: 0, summary });
+
+  function ask(question: string, options: string[], id: string) {
+    turn.question = { question: question.slice(0, 300), options: options.slice(0, 4) };
+    turn.pending = undefined;
+    out.result.asked = true;
+    out.data('question', turn.question);
+    local(id, 'ask_user', turn.question, question.slice(0, 100));
+  }
 
   tools.ask_user = tool({
     description:
@@ -343,12 +361,119 @@ function toolsFor(
             'You already asked about this request. Do not ask again, in words either: take the best match for the answer, add it and call preview_order.',
         };
       }
-      turn.question = { question: question.slice(0, 300), options: options.slice(0, 4) };
-      turn.pending = undefined;
-      out.result.asked = true;
-      out.data('question', turn.question);
-      local(toolCallId, 'ask_user', turn.question, question.slice(0, 100));
+      ask(question, options, toolCallId);
       return { asked: true };
+    },
+  });
+
+  /** See `swap.ts`. Every change is an ordinary tool call, so every rule applies to it. */
+  async function swap(dishId: string): Promise<Record<string, unknown>> {
+    const read = await mcp.call('view_cart');
+    if (!read.ok) return forModel('view_cart', read);
+    const cart = read.data as unknown as CartView;
+    const current = cart.items.find((item) => item.dish_id === dishId);
+    if (!current || !cart.restaurant) {
+      return { error: 'That dish is not in the cart.', cart: compactCart(cart) };
+    }
+    const inCart = new Set(cart.items.map((item) => item.dish_id));
+    // Asking for milder takes back an earlier "spicy".
+    const limits: OrderConstraints = { ...conversation.constraints };
+    delete limits.min_spice;
+    const others = cart.total - current.line_total;
+    const affordable = (price: number) =>
+      limits.max_total === undefined || others + price * current.qty <= limits.max_total;
+
+    const menu = await run('get_menu', { restaurant_id: cart.restaurant.id }, ownCallId());
+    if (!menu.ok) return forModel('get_menu', menu);
+    const { dishes } = menu.data as unknown as MenuView;
+    const { different, variants } = milderChoices(dishes, current, inCart, limits);
+
+    let candidates = different.filter((d) => affordable(d.price));
+    const sameDish = variants.filter((d) => affordable(d.price));
+    if (candidates.length === 0 && cart.items.length === 1) {
+      // Another restaurant would empty the cart of nothing else, but it is for the user to say.
+      const found = await run(
+        'search_restaurants',
+        { max_spice: current.spice_level - 1, sort: 'rating' },
+        ownCallId(),
+      );
+      const elsewhere = found.ok ? (found.data as unknown as SearchResult) : undefined;
+      const options = (elsewhere?.restaurants ?? [])
+        .filter((r) => r.id !== cart.restaurant!.id && r.is_open)
+        .flatMap((r) => {
+          const dish = r.matching_dishes.find(
+            (d) =>
+              fits(d, current, limits) &&
+              affordable(d.price) &&
+              baseName(d.name) !== baseName(current.name),
+          );
+          return dish ? [`${dish.name} from ${r.name} (₹${dish.price})`] : [];
+        })
+        .slice(0, 3);
+      if (options.length > 0) {
+        const [variant] = sameDish;
+        if (variant)
+          options.push(`${variant.name} from ${cart.restaurant.name} (₹${variant.price})`);
+        ask(
+          `Nothing else milder at ${cart.restaurant.name}. What should replace ${current.name}?`,
+          options,
+          ownCallId(),
+        );
+        return { asked: true };
+      }
+    }
+    if (candidates.length === 0) candidates = sameDish;
+
+    for (const dish of candidates.slice(0, 3)) {
+      const added = await run(
+        'add_to_cart',
+        { dish_id: dish.id, quantity: current.qty },
+        ownCallId(),
+      );
+      if (!added.ok) continue;
+      const removed = await run('remove_from_cart', { dish_id: current.dish_id }, ownCallId());
+      if (!removed.ok) {
+        // As it was, rather than with both.
+        await run('remove_from_cart', { dish_id: dish.id }, ownCallId());
+        return { error: `${current.name} could not be swapped. ${removed.error.message}` };
+      }
+      const preview = await run(
+        'preview_order',
+        Object.keys(limits).length > 0 ? { constraints: limits } : {},
+        ownCallId(),
+      );
+      return {
+        removed: current.name,
+        added: `${dish.name} (spice ${dish.spice_level})`,
+        ...(baseName(dish.name) === baseName(current.name)
+          ? { note: 'Only a milder version of the same dish was available; say so.' }
+          : {}),
+        preview: forModel('preview_order', preview),
+      };
+    }
+    return {
+      error: `There is nothing milder than ${current.name} to swap in. The cart is unchanged.`,
+    };
+  }
+
+  tools.swap_for_milder = tool({
+    description:
+      'For "something less spicy": replaces a cart dish with a milder, different one, then previews.',
+    inputSchema: z.object({ dish_id: z.string() }),
+    execute: async ({ dish_id }, { toolCallId }) => {
+      if (turn.question) return forModel('view_cart', waiting());
+      // Shown before the calls it makes, so it reads as their heading.
+      out.tool({ id: toolCallId, name: 'swap_for_milder', args: { dish_id }, status: 'running' });
+      const result = await swap(dish_id);
+      if ('error' in result) {
+        turn.blocked = true;
+        local(toolCallId, 'swap_for_milder', { dish_id }, 'no swap made');
+      } else {
+        const summary =
+          'added' in result ? `${String(result.removed)} → ${String(result.added)}` : 'asked';
+        local(toolCallId, 'swap_for_milder', { dish_id }, summary);
+      }
+      return result;
     },
   });
 
@@ -378,7 +503,14 @@ function toolsFor(
     },
   });
 
-  return tools;
+  return {
+    tools,
+    showCart: () => {
+      const limits = conversation.constraints;
+      const args = limits && Object.keys(limits).length > 0 ? { constraints: limits } : {};
+      return run('preview_order', args, ownCallId());
+    },
+  };
 }
 
 const previewLine = (preview: PreviewView) =>
@@ -427,18 +559,53 @@ function withoutReasoning(messages: ModelMessage[]): ModelMessage[] {
   });
 }
 
-/** Cart and, at the start of a chat, the usual order: what the model should know before acting. */
+/** The words of a past turn, without its tool calls. */
+function spoken(turn: ModelMessage[]): ModelMessage[] {
+  return turn.flatMap((message): ModelMessage[] => {
+    if (message.role === 'user') return [message];
+    if (message.role !== 'assistant') return [];
+    const { content } = message;
+    const text =
+      typeof content === 'string'
+        ? content
+        : content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
+    return text.trim() ? [{ role: 'assistant', content: text }] : [];
+  });
+}
+
+/**
+ * The past as the model is sent it: the last few turns, and only the newest with its tool calls,
+ * which holds the ids an answer may refer to. The cart and the limits are sent afresh.
+ */
+export function historyFor(turns: readonly ModelMessage[][]): ModelMessage[] {
+  const kept = turns.slice(-HISTORY_TURNS);
+  return kept.flatMap((turn, i) => (i === kept.length - 1 ? turn : spoken(turn)));
+}
+
+/**
+ * What the model should know before acting: the cart, the limits still standing and, at the start
+ * of a chat, the usual order. It arrives as a tool result, since it holds restaurant and dish
+ * names, which are not instructions.
+ */
 async function knownState(mcp: McpSession, conversation: Conversation) {
-  const known: ModelMessage[] = [];
+  let usual: Usual | undefined;
   if (conversation.turns.length === 0) {
     const history = await mcp.call('get_order_history', { limit: 1 });
-    const usual = history.ok ? (history.data.usual as Usual | undefined) : undefined;
-    if (usual) known.push(...asToolResult('get_order_history', { usual }));
+    usual = history.ok ? (history.data.usual as Usual | undefined) : undefined;
   }
-  const cart = await mcp.call('view_cart');
-  if (cart.ok) known.push(...asToolResult('view_cart', forModel('view_cart', cart)));
-  const items = cart.ok ? (cart.data as unknown as CartView).items : [];
-  return { messages: known, cartEmpty: items.length === 0 };
+  const read = await mcp.call('view_cart');
+  const cart = read.ok ? (read.data as unknown as CartView) : undefined;
+  const limits = conversation.constraints;
+  const state = {
+    ...forModel('view_cart', read),
+    ...(usual ? { usual } : {}),
+    ...(limits && Object.keys(limits).length > 0 ? { limits_stated: limits } : {}),
+  };
+  return {
+    messages: asToolResult('view_cart', state),
+    cartEmpty: (cart?.items.length ?? 0) === 0,
+    cartRestaurant: cart?.restaurant?.id,
+  };
 }
 
 export interface TurnInput {
@@ -494,52 +661,80 @@ export async function runGenie({
   const turn: TurnState = { answering: false };
   let failure: unknown;
   let responses: ModelMessage[] = [];
+  let showCart: (() => Promise<McpResult>) | undefined;
   try {
     const known = await knownState(mcp, conversation);
     turn.answering = conversation.asked === true && known.cartEmpty;
-    const stream = streamText({
-      model,
-      instructions: systemPrompt(profile.data as unknown as ProfileOutput, conversation.lastDishId),
-      messages: [...conversation.turns.flat(), user, ...known.messages],
-      tools: toolsFor(mcp, conversation, turn, out, {
-        budget: (profile.data as unknown as ProfileOutput).budget,
-        said: [...conversation.turns.flat(), user]
-          .flatMap((m) => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : []))
-          .join('\n'),
-      }),
-      stopWhen: [isStepCount(MAX_STEPS), () => turn.question !== undefined],
-      // The model wrapper does the retrying and falling back.
-      maxRetries: 0,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-      providerOptions: PROVIDER_OPTIONS,
-      abortSignal: signal,
-      onError: () => {},
+    turn.cartRestaurant = known.cartRestaurant;
+    const toolbox = toolsFor(mcp, conversation, turn, out, {
+      budget: (profile.data as unknown as ProfileOutput).budget,
+      said: [...conversation.turns.flat(), user]
+        .flatMap((m) => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : []))
+        .join('\n'),
     });
-    let newStep = false;
-    for await (const part of stream.stream) {
-      if (part.type === 'start-step') newStep = true;
-      else if (part.type === 'text-delta' && part.text) {
-        if (newStep && out.result.text) out.say('\n');
-        newStep = false;
-        out.say(part.text);
-      } else if (part.type === 'tool-call' && part.invalid) {
-        // A tool that does not exist, or arguments that do not parse. Nothing was run.
-        out.tool({
-          id: part.toolCallId,
-          name: part.toolName,
-          args: withoutBlanks(part.input),
-          status: 'error',
-          duration_ms: 0,
-          summary: 'not a tool Genie has, or bad arguments',
-        });
-      } else if (part.type === 'error') failure = part.error;
+    showCart = toolbox.showCart;
+
+    const ask = async () => {
+      failure = undefined;
+      const stream = streamText({
+        model,
+        instructions: systemPrompt(
+          profile.data as unknown as ProfileOutput,
+          conversation.lastDishId,
+        ),
+        messages: [...historyFor(conversation.turns), user, ...known.messages],
+        tools: toolbox.tools,
+        stopWhen: [isStepCount(MAX_STEPS), () => turn.question !== undefined],
+        // The model wrapper does the retrying and falling back.
+        maxRetries: 0,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        abortSignal: signal,
+        onError: () => {},
+      });
+      let newStep = true;
+      for await (const part of stream.stream) {
+        if (part.type === 'start-step') newStep = true;
+        else if (part.type === 'finish-step') {
+          const answeredBy = part.providerMetadata?.twiggy?.model;
+          if (typeof answeredBy === 'string') out.result.models.push(answeredBy);
+        } else if (part.type === 'text-delta' && part.text) {
+          if (newStep && out.result.text) out.say('\n');
+          newStep = false;
+          out.say(part.text);
+        } else if (part.type === 'tool-call' && part.invalid) {
+          // A tool that does not exist, or arguments that do not parse. Nothing was run.
+          out.tool({
+            id: part.toolCallId,
+            name: part.toolName,
+            args: withoutBlanks(part.input),
+            status: 'error',
+            duration_ms: 0,
+            summary: 'not a tool Genie has, or bad arguments',
+          });
+        } else if (part.type === 'error') failure = part.error;
+      }
+      responses = withoutReasoning(await stream.responseMessages);
+    };
+
+    // A model can break off in mid-reply. The next one is asked, but only while this turn has
+    // changed nothing, so that nothing is done twice.
+    const untouched = () => turn.unshown === undefined && !turn.question && !turn.pending;
+    await ask().catch((error: unknown) => void (failure ??= error));
+    if (failure && !GenieBusyError.isInstance(failure) && !signal?.aborted && untouched()) {
+      await ask().catch((error: unknown) => void (failure ??= error));
     }
-    responses = withoutReasoning(await stream.responseMessages);
   } catch (error) {
     failure ??= error;
   }
 
   const spoken = out.result.text.length;
+  // A model sometimes changes the cart and asks for a yes without previewing it, or breaks off
+  // before it can. There must be a card to say yes to, so code previews it. This places nothing.
+  const unshown = turn.unshown === true && !turn.question && !signal?.aborted;
+  if (unshown && showCart) {
+    const shown = await showCart();
+    if (!shown.ok) out.paragraph(shown.error.message);
+  }
   if (failure) {
     const busy = GenieBusyError.isInstance(failure);
     const { name, message: why = '' } = failure as Error;
@@ -547,7 +742,10 @@ export async function runGenie({
     // A failure after the preview or question was ready lost only the model's wording of it.
     if (busy || !(turn.preview || turn.question)) {
       out.paragraph(busy ? BUSY_MESSAGE : 'Something went wrong. Please try again.');
+    } else if (unshown) {
+      out.paragraph('I was cut off, so check the items before you say yes.');
     }
+    if (busy) out.data('busy', { message: BUSY_MESSAGE });
   }
   // The question, or what is being confirmed, is said even if the model did not say it.
   if (turn.question) {

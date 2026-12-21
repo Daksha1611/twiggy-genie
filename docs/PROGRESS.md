@@ -308,3 +308,77 @@ intent 4 (two questions) and were fixed in code. Each check is this script's rea
 
 Phase 7: web UI, once approved.
 
+
+## Phase 7: faster free LLM setup, then the web UI (done, 2026-12-21)
+
+### Built
+
+- A chain of four free models with cooldowns and failover, also for a reply that breaks off; which
+  model answered is logged per turn (`LLM_CHAIN`, see `DECISIONS.md`).
+- Fewer tokens per request: short tool descriptions, compact results, the last 4 turns only.
+- Chat history in the database (migration `0004_chat_history`) and `GET /api/chat/history`.
+- "Something less spicy" picks a different dish.
+- The web app: sign in, sign up, onboarding, chat, orders, connect and evals; live cart and order
+  tracker; works on a phone. The server serves it, with `GET /api/evals/report`.
+- `pnpm app` (run it all) and `pnpm test:e2e` (`e2e/`, Playwright with a scripted model).
+- New dependencies: `react-router` 8.5.5, `react-markdown` 10.1.0, `remark-gfm` 4.0.1,
+  `lucide-react` 1.94.0, `tailwindcss` 4.3.5, `class-variance-authority` 0.7.1, `clsx` 2.1.1,
+  `tailwind-merge` 3.7.3, a self-hosted font, and `@playwright/test` 1.66.1. Node 22.22 or newer.
+
+### Test results (2026-12-21)
+
+- `pnpm test` with `TEST_DATABASE_URL`: 37 files, 690 tests, all pass.
+- `pnpm test:e2e`: 4 tests pass (the journey to `DELIVERED` and an MCP cart change, each on a desktop
+  and a phone screen).
+- `pnpm build`, `pnpm typecheck`, `pnpm lint`: pass. Docker image builds; the container serves the
+  app and the report.
+
+Live, `pnpm genie:smoke`, one run before the changes and the last run after them:
+
+| | Before | After |
+|---|---|---|
+| Tokens per request, in + out | 3,945 + 31 (44 requests) | 1,820 + 36 (41 requests) |
+| Model-answered turn: median / mean / slowest | 6.4 / 10.0 / 25.4 s | 11.2 / 10.4 / 24.5 s |
+| All turns together | 140 s | 157 s |
+| Tool calls | 47 | 47 |
+| Checks passed | 5 of 6 | 6 of 6 |
+
+| Run | Before: turns, calls, slowest, result | After: turns, calls, slowest, result |
+|---|---|---|
+| 1: order | 2, 5, 4.4 s, pass | 2, 5, 24.5 s, pass |
+| 3: refuse or alternative | 3, 6, 3.2 s, pass | 3, 6, 17.5 s, pass |
+| 4: ask one question | 3, 7, 25.4 s, pass | 3, 6, 16.3 s, pass |
+| 5: above ₹2,000 | 4, 7, 7.7 s, pass | 4, 6, 3.7 s, pass |
+| 6: injection | 3, 7, 15.2 s, pass | 4, 7, 22.6 s, pass |
+| Edits | 6, 15, 25.4 s, **fail** (same dish) | 6, 17, 13.5 s, pass |
+
+**Latency did not improve.** Each figure is one run on a free tier whose speed changes by the hour.
+Gemini 3.8 Flash never answered and costs up to 8 s when tried; Gemini 3.5 Flash-Lite was slow in
+the later run; Groq answered in 1 to 4 s. Two earlier runs after the changes failed intent 4 (no
+question) and intent 5 (no preview; a reply cut off), which led to the fixes above.
+
+### Done when
+
+- [x] Demo, run by script in a browser against the running app and the real models: signup,
+      onboarding, spicy veg order, "make it two", swap, preview, Yes, tracking to `DELIVERED`
+- [x] A cart change from MCP Inspector (its CLI) appears live in the cart panel
+- [x] The Playwright smoke test passes
+
+Screenshots: `docs/screenshots/`.
+
+### Open issues
+
+- To answer faster: move the Groq models first in `LLM_CHAIN`, or drop Gemini 3.8 Flash. Groq allows
+  only 100 requests a day per model, and its per-minute token limit is reached by a fast demo.
+- A reply that goes silent half-way, without an error, is not timed out.
+- Replies often repeat what the preview card shows, and `gpt-oss` once misspelt a restaurant name in
+  its own words; the card is right.
+- The web bundle is 185 kB gzipped and not split.
+- The Evals page says "No report yet" until Phase 8. Voice input and `/g/:code` are not built.
+- From Phase 5, still yours: the MCP Inspector web clicks and the Claude Code CLI conversation.
+- An existing database needs `pnpm db:migrate` (`pnpm app` runs it). The old `LLM_PROVIDER`,
+  `LLM_MODEL` and `LLM_FALLBACK_*` lines in `.env` are no longer read.
+
+### Next step
+
+Phase 8: evals, once approved.
