@@ -13,3 +13,8 @@
 - **Docker Compose Postgres is optional.** Set `DB_PORT` if 5432 is already taken on your machine.
 - **Naming compatible MCP clients is allowed** in `README.md` and `docs/MCP_CLIENT_PROOF.md`, as
   product documentation.
+- **The dataset is committed as delivered**, including its injected descriptions; the zip is not.
+- **The adapter reads the JSON files.** The CSV copies hold the same values.
+- **Dataset differences and their handling** are tabled in `DATA_NOTES.md`. The two that matter most:
+  the scanner needs patterns beyond the plan's list, and the eval must allow for intents the data
+  cannot satisfy.
