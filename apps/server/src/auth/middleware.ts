@@ -5,6 +5,7 @@ import type { Db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import type { Ctx } from '../domain/userData.js';
 import { sendError } from '../http/errors.js';
+import type { GenieTokens } from './genieTokens.js';
 import { authenticateMcpToken } from './mcpTokens.js';
 import { readSession, SESSION_COOKIE } from './session.js';
 
@@ -49,17 +50,24 @@ export function requireTrustedOrigin(config: Config): RequestHandler {
 }
 
 /** MCP requests: `Authorization: Bearer <token>`. The cookie is never accepted here. */
-export function requireMcpToken(db: Db, config: Config): RequestHandler {
+export function requireMcpToken(
+  db: Db,
+  config: Config,
+  /** Genie's own tokens, which are in memory only. */
+  genie?: GenieTokens,
+): RequestHandler {
   return async (req, res, next) => {
     const match = /^Bearer +(\S+)\s*$/i.exec(req.headers.authorization ?? '');
-    const userId = match ? await authenticateMcpToken(db, match[1]!, config.TOKEN_PEPPER) : null;
+    const ofGenie = match ? (genie?.userOf(match[1]!) ?? null) : null;
+    const userId =
+      ofGenie ?? (match ? await authenticateMcpToken(db, match[1]!, config.TOKEN_PEPPER) : null);
     if (!userId) {
       res.setHeader('WWW-Authenticate', 'Bearer realm="twiggy"');
       return sendError(res, 401, 'UNAUTHORIZED', 'A valid bearer token is required.', {
         hint: 'Create a token on the Connect page and send it as "Authorization: Bearer <token>".',
       });
     }
-    res.locals.ctx = { userId, source: 'mcp' } satisfies Ctx;
+    res.locals.ctx = { userId, source: ofGenie ? 'genie' : 'mcp' } satisfies Ctx;
     next();
   };
 }

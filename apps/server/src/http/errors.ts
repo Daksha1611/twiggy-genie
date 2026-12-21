@@ -40,12 +40,15 @@ const DOMAIN_STATUS: Partial<Record<ErrorCode, number>> = {
   CONFIRMATION_EXPIRED: 409,
 };
 
+/** The HTTP status of a domain error's code. */
+export const statusOf = (code: string): number => DOMAIN_STATUS[code as ErrorCode] ?? 400;
+
 export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) return next(error);
   if (error instanceof HttpError) return sendError(res, error.status, error.code, error.message);
   if (error instanceof DomainError) {
     const { code, message, hint, details } = error;
-    return sendError(res, DOMAIN_STATUS[code] ?? 400, code, message, { hint, details });
+    return sendError(res, statusOf(code), code, message, { hint, details });
   }
   if (error instanceof ZodError) {
     // Field names and rules only; the submitted values are never echoed.

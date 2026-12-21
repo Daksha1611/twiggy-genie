@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { CLOCK_OVERRIDE_PATTERN } from './domain/clock.js';
 
+/** `KEY=` in a .env file means "not set". */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema);
+const provider = z.enum(['google', 'groq']);
+
 const envSchema = z
   .object({
     NODE_ENV: z.string().default('development'),
@@ -37,6 +42,17 @@ const envSchema = z
       .trim()
       .refine((v) => v === '' || CLOCK_OVERRIDE_PATTERN.test(v), 'must be HH:MM or empty')
       .default(''),
+    /** Genie's models. Without a key for either, only Genie is off; MCP and REST work. */
+    LLM_PROVIDER: optional(provider.default('google')),
+    LLM_MODEL: optional(z.string().default('gemini-3.5-flash-lite')),
+    LLM_FALLBACK_PROVIDER: optional(provider.default('groq')),
+    LLM_FALLBACK_MODEL: optional(z.string().default('openai/gpt-oss-120b')),
+    /** Requests per minute to each provider. */
+    LLM_RPM_LIMIT: optional(z.coerce.number().int().min(1).max(10_000).default(10)),
+    /** Chat messages per user per 10 minutes. */
+    GENIE_USER_RATE_LIMIT: optional(z.coerce.number().int().min(1).max(10_000).default(20)),
+    GOOGLE_GENERATIVE_AI_API_KEY: z.string().default(''),
+    GROQ_API_KEY: z.string().default(''),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;

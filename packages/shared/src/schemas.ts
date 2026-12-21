@@ -287,7 +287,23 @@ export const placeOutputSchema = z.strictObject({
 });
 export type PlaceOutput = z.infer<typeof placeOutputSchema>;
 
-export const orderHistorySchema = z.strictObject({ orders: z.array(orderViewSchema) });
+/** What the user tends to order (PLAN.md section 8.3). */
+export const usualSchema = z.strictObject({
+  restaurant: z.strictObject({ id: z.string(), name: z.string() }),
+  items: z.array(
+    z.strictObject({ dish_id: z.string(), name: z.string(), qty: z.number().int().positive() }),
+  ),
+  /** What it cost last time. */
+  total: rupees,
+  times_ordered: z.number().int().positive(),
+});
+export type Usual = z.infer<typeof usualSchema>;
+
+export const orderHistorySchema = z.strictObject({
+  orders: z.array(orderViewSchema),
+  /** Present only when there is one. */
+  usual: usualSchema.optional(),
+});
 
 /** What a failed tool call says, as JSON in its text block. */
 export const toolErrorSchema = z.strictObject({
@@ -412,3 +428,26 @@ export const previewSchema = z.strictObject({ constraints: orderConstraintsSchem
 export const placeOrderSchema = z.strictObject({ confirmation_id: text(100).optional() });
 
 export const cancelOrderSchema = z.strictObject({ reason: text(200).default('') });
+
+/* Genie's chat routes. */
+
+const conversationId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+export const chatRequestSchema = z.strictObject({
+  conversationId,
+  message: text(2000).min(1),
+});
+
+/** The "Yes" button: an order's confirmation id, or the id of an order to cancel. */
+export const chatConfirmSchema = z
+  .strictObject({
+    conversationId: conversationId.optional(),
+    confirmation_id: text(100).min(1).optional(),
+    cancel_order_id: text(100).min(1).optional(),
+  })
+  .refine((v) => (v.confirmation_id === undefined) !== (v.cancel_order_id === undefined), {
+    message: 'Give confirmation_id or cancel_order_id.',
+    path: ['confirmation_id'],
+  });
+
+export const chatUsualSchema = z.strictObject({ conversationId });

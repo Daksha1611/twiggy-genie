@@ -1,6 +1,7 @@
 /** A seeded database, the real app on a real port, and signed-in users, for the REST tests. */
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
+import type { LanguageModel } from 'ai';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
@@ -32,7 +33,8 @@ export async function commerce(
   const services = createServices({ db, config, clock: () => at(clock.time) });
   const { entries } = await services.catalog.load();
   // A new app each time, so one test's requests never count towards another's rate limit.
-  const app = (from: Services = services) => createApp({ db, config, services: from });
+  const app = (from: Services = services, model?: LanguageModel) =>
+    createApp({ db, config, services: from, model });
 
   let server: Server | undefined;
   async function baseUrl(): Promise<string> {
@@ -69,8 +71,8 @@ export interface Profile {
   budget?: number;
 }
 
-export async function signedIn(world: Commerce, profile: Profile) {
-  const agent = request.agent(world.app());
+export async function signedIn(world: Commerce, profile: Profile, app = world.app()) {
+  const agent = request.agent(app);
   const res = await agent
     .post('/api/auth/signup')
     .send({ email: `${crypto.randomUUID()}@example.test`, password: 'a long password' });

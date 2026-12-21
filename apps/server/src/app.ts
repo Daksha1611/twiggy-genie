@@ -1,10 +1,13 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { LanguageModel } from 'ai';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
+import { createLlm } from './agent/llm.js';
+import { createGenieTokens } from './auth/genieTokens.js';
 import { requireMcpToken, requireSession, requireTrustedOrigin } from './auth/middleware.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
@@ -12,6 +15,7 @@ import { createServices, type Services } from './domain/services.js';
 import { errorHandler, sendError } from './http/errors.js';
 import { mcpRoutes } from './mcp/http.js';
 import { authRoutes } from './routes/auth.js';
+import { chatRoutes } from './routes/chat.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { evalRoutes } from './routes/eval.js';
 import { profileRoutes } from './routes/profile.js';
@@ -42,10 +46,13 @@ export function createApp({
   db,
   config,
   services = createServices({ db, config }),
+  model = createLlm(config),
 }: {
   db: Db;
   config: Config;
   services?: Services;
+  /** Genie's model; null turns Genie off. */
+  model?: LanguageModel | null;
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -59,7 +66,13 @@ export function createApp({
   });
 
   // Bearer token first, then, as the MCP spec requires, no browser from an unlisted origin.
-  app.use('/mcp', requireMcpToken(db, config), requireTrustedOrigin(config), mcpRoutes(services));
+  const genieTokens = createGenieTokens();
+  app.use(
+    '/mcp',
+    requireMcpToken(db, config, genieTokens),
+    requireTrustedOrigin(config),
+    mcpRoutes(services),
+  );
 
   const api = express.Router();
   // Limits come first, so a flood is turned away before any body is read.
@@ -78,6 +91,7 @@ export function createApp({
   api.use('/mcp-tokens', tokenRoutes(db, config, signedIn));
   api.use(commerceRoutes(services, signedIn));
   api.use(streamRoutes(services.bus, signedIn));
+  api.use(chatRoutes({ config, model, tokens: genieTokens, signedIn }));
   api.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'There is no such route.'));
   app.use('/api', api);
 

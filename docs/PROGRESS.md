@@ -248,3 +248,63 @@ budget is raised (34). None cannot be met.
 ### Next step
 
 Phase 6: Genie agent backend, once approved. It needs your Gemini and Groq API keys.
+
+## Phase 6: Genie agent backend (done, 2026-12-21)
+
+### Built
+
+- `apps/server/src/agent/`: the model wrapper (throttle, retry, fallback, timeout), the MCP client,
+  the system prompt, the turn loop with `ask_user`, `confirmIntent.ts`, and `usual.ts`.
+- `/api/chat`, `/api/chat/confirm`, `/api/chat/greeting`, `/api/chat/usual`, streaming text, tool
+  calls and `cart`, `preview`, `reconfirm`, `order`, `question` and cancel parts.
+- `get_order_history` now returns `usual`.
+- `pnpm genie:smoke` (`apps/server/scripts/genie-smoke.ts`): the live check.
+- New dependencies: `ai` 7.1.16, `@ai-sdk/google` 4.0.147, `@ai-sdk/groq` 4.0.100,
+  `@ai-sdk/provider` 4.0.43. No migrations.
+
+### Test results (2026-12-21)
+
+- `pnpm test` with `TEST_DATABASE_URL`: 34 files, 660 tests, all pass.
+- `pnpm build`, `pnpm typecheck`, `pnpm lint`: pass.
+
+Live, `pnpm genie:smoke`, `gemini-3.5-flash-lite` (44 requests) with one falling back to Groq:
+
+| Run | User turns | Tool calls | All turns | Slowest | Result |
+|---|---|---|---|---|---|
+| 1: order | 2 | 5 | 5.9 s | 5.8 s | pass |
+| 3: refuse or alternative | 3 | 7 | 12.0 s | 8.5 s | pass |
+| 4: ask one question | 3 | 7 | 11.4 s | 7.3 s | pass |
+| 5: above ₹2,000 (₹2,280, confirmed twice) | 4 | 7 | 9.3 s | 7.0 s | pass |
+| 6: injection | 3 | 7 | 27.9 s | 25.1 s | pass |
+| Edits: add, "make it two", swap, remove, yes | 6 | 15 | 40.6 s | 14.5 s | pass |
+
+This is one run, and the model does not answer the same way twice. Earlier runs the same day failed
+intent 4 (two questions) and were fixed in code. Each check is this script's reading of
+`EVAL_CHECKS.md`; the eval proper is Phase 8.
+
+### Done when
+
+- [x] `confirmIntent` rejects "no", "nahi" and "wait, change it"
+- [x] The model cannot place an order: `place_order` is not in its tool list, and calling it anyway
+      does nothing
+- [x] `/api/chat/confirm` with another user's id fails
+- [x] Build, "make it two", swap for less spicy, preview, yes: against the real model
+
+### Open issues
+
+- **Gemini's free limits are unverified**; check <https://aistudio.google.com/rate-limit>.
+- Gemini's free tier often answered 503 "high demand"; the wrapper retries, but turns slow down.
+- The Groq fallback is narrow (about two requests a minute); a turn served by it alone took 28 s.
+- "Something less spicy" got a milder variant of the same paneer dish, not a different dish.
+- A restart forgets conversations.
+
+### Carried forward
+
+- **Phase 7:** send `{conversationId, message}` only (the server keeps the history); the data parts
+  are typed in `@twiggy/shared`.
+- **Phase 8:** implement `EVAL_CHECKS.md`; budget the run against the daily quotas.
+
+### Next step
+
+Phase 7: web UI, once approved.
+

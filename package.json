@@ -17,6 +17,7 @@
     "db:migrate": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:migrate",
     "db:reset": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:reset",
     "db:seed": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:seed",
+    "genie:smoke": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server exec tsx scripts/genie-smoke.ts",
     "intents:feasibility": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server exec tsx ../../scripts/intent-feasibility.ts"
   },
   "devDependencies": {

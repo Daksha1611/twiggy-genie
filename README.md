@@ -46,8 +46,8 @@ claude mcp add --transport http twiggy http://localhost:3000/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-**Cursor** (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project; written from Cursor's docs,
-not tried here)
+**Cursor, untested** (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project; written from
+Cursor's docs)
 
 ```json
 {
@@ -60,8 +60,8 @@ not tried here)
 }
 ```
 
-**Claude Desktop** (`claude_desktop_config.json`, through the `mcp-remote` bridge; written from its
-README, not tried here)
+**Claude Desktop, untested** (`claude_desktop_config.json`, through the `mcp-remote` bridge; written
+from its README)
 
 ```json
 {
@@ -82,6 +82,30 @@ README, not tried here)
   }
 }
 ```
+
+## Genie (the chat agent)
+
+Genie orders through the same `/mcp` tools as any other client. It needs a free key in `.env`:
+`GOOGLE_GENERATIVE_AI_API_KEY` (Gemini) and, as the fallback, `GROQ_API_KEY`. With neither, chat
+answers `GENIE_UNAVAILABLE` and everything else works.
+
+**The model cannot place or cancel an order**: it is not given those tools. An order is placed when
+the user taps Yes (`/api/chat/confirm`) or types a plain yes ("yes", "haan", "theek hai") right
+after the preview, which code reads, not the model. Above ₹2,000 or the budget it takes a second one.
+
+| Route | What it does |
+|---|---|
+| `POST /api/chat` | `{conversationId, message}`: one turn, streamed |
+| `POST /api/chat/confirm` | `{conversationId?, confirmation_id}` or `{cancel_order_id}`: the Yes button |
+| `GET /api/chat/greeting` | A greeting, with "your usual" when there is one |
+| `POST /api/chat/usual` | `{conversationId}`: puts the usual in the cart and previews it |
+
+The streamed replies are [AI SDK UI message streams](https://ai-sdk.dev): text parts, and data parts
+`tool` (name, arguments, status, duration, summary), `cart`, `preview`, `reconfirm`, `order`,
+`question`, `cancel` and `cancelled`, typed in `packages/shared/src/genie.ts`.
+
+`pnpm genie:smoke` runs five sample intents and a conversation of edits against the real models
+(about 45 requests of your free quota; needs `TEST_DATABASE_URL`).
 
 ## Tools
 

@@ -19,9 +19,13 @@
     "db:seed": "tsx src/db/cli.ts seed"
   },
   "dependencies": {
+    "@ai-sdk/google": "4.0.147",
+    "@ai-sdk/groq": "4.0.100",
+    "@ai-sdk/provider": "4.0.43",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@node-rs/argon2": "2.2.2",
     "@twiggy/shared": "workspace:*",
+    "ai": "7.1.16",
     "cookie-parser": "1.4.7",
     "cors": "2.8.6",
     "drizzle-orm": "0.45.4",

@@ -248,3 +248,53 @@
   it needs a fresh id and a second call; whether a person said yes between them is checked in the
   evals, and in Genie by keeping `place_order` away from the model.
 - **`get_order_history` has no `usual` field yet.** It comes with `usual.ts` in Phase 6.
+
+## Phase 6
+
+### Models and free limits (checked 2026-12-21)
+
+- **Primary: `gemini-3.5-flash-lite`.** Listed as free on Google's pricing page and it called tools
+  correctly. Google no longer publishes per-model free limits (they are per project, shown in AI
+  Studio; daily quotas reset at midnight Pacific). A third-party tracker says 500 requests a day;
+  **that is not verified**. `gemini-3.8-flash` and `gemini-3.1-flash-lite` answered 503 when tried.
+- **Fallback: Groq `openai/gpt-oss-120b`.** This account's limits: 100 requests a day and 8,000
+  tokens a minute (from the response headers); Groq's table also gives 10 requests a minute and
+  200,000 tokens a day. A Genie request is about 3,300 tokens, so the fallback carries about two
+  requests a minute and about 60 a day.
+- **`LLM_RPM_LIMIT=10`**, Groq's figure.
+- **Little thinking** (`thinkingLevel: minimal`, `reasoningEffort: low`): the work is picking tools.
+
+### The model wrapper (`agent/llm.ts`)
+
+- It keeps each provider under its requests per minute, retries a 429 after the time the provider
+  names (waiting at most 30 s per request), blocks a provider for an hour on a daily quota, and
+  falls back. With nothing left, the user reads "Genie is busy right now, please try again in a
+  minute."
+- A provider silent for 20 s is dropped for that request: in a live run one call hung for a minute.
+- An error sent inside the stream before any output counts as a failed request. One sent after
+  output began is **not** retried: tools may already have run.
+
+### What the model can do
+
+- **An allow-list of tools.** No `place_order`, `cancel_order` or `get_profile`. Its own two tools
+  are `ask_user` and `request_cancel`, which only shows a button.
+- **A typed yes is a whitelist**: every word must be a yes or a filler. Bare "ok" is not one, and a
+  question never is. It counts only for the message right after the preview.
+- **A preview's `confirmation_id` is not shown to the model.**
+- **One question a turn, and one a request.** After the user answers, `ask_user` is refused while
+  the cart is empty, unless something in the new turn cannot be had. Found by a live run, where the
+  model asked twice.
+- **The model's budget limits are dropped.** It passed the profile budget as `max_total`, which
+  refused an order the user should only have had to confirm twice. A `max_total` equal to the budget
+  is kept only if the user typed that figure.
+- **The profile, the cart and the usual are read by code** and handed to the model, which saves a
+  request. Tool results are shortened for it.
+
+### Kept simple
+
+- **Genie's MCP token is held in memory**, not stored hashed as the plan says: nothing secret lands
+  in the database, and a restart just issues new ones.
+- **Conversations are in memory** (8 turns, 500 conversations, 2 hours idle). A restart forgets them,
+  and with them what a typed yes referred to; the cart and orders stay.
+- **Messages written by code are in English**, whatever language the user writes.
+
