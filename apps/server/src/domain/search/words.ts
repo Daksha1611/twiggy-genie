@@ -106,7 +106,8 @@ export const STOP_WORDS = set(
    whatever they them their he she recommend recommended recommendation suggest
    near here today tonight now quick quickly fast soon cheap
    without no under below less than within max budget rs rupees inr minutes min mins
-   allergic allergy allergies free
+   allergic allergy allergies free intolerant intolerance
+   have has had m s ve im not dont
    problem worry worries rush hurry issue feel
    kuch chahiye chahie khana khaana mujhe hume do ek teen wala wali hai ho lao mangao jaldi sasta`,
 );

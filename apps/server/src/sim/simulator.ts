@@ -7,7 +7,7 @@ import type { Db } from '../db/client.js';
 import { moveOrder, ordersInProgress } from '../domain/userData.js';
 import type { orders } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
-import { dueSteps } from './schedule.js';
+import { dueSteps, type Timing } from './schedule.js';
 
 export const TICK_MS = 2000;
 
@@ -18,8 +18,9 @@ export async function databaseNow(db: Db): Promise<Date> {
   return new Date(rows[0]!.now);
 }
 
-export function createSimulator(deps: { db: Db; bus: EventBus; speed: number }) {
-  const { db, bus, speed } = deps;
+export function createSimulator(deps: { db: Db; bus: EventBus } & Timing) {
+  const { db, bus, speed, cancelWindowS } = deps;
+  const timing: Timing = { speed, cancelWindowS };
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | undefined;
 
@@ -27,7 +28,7 @@ export function createSimulator(deps: { db: Db; bus: EventBus; speed: number }) 
   async function advance(order: Order, now?: Date): Promise<Order> {
     const at = now ?? (await databaseNow(db));
     let current = order;
-    for (const step of dueSteps(order, at, speed)) {
+    for (const step of dueSteps(order, at, timing)) {
       // Someone else moved it on, or it was cancelled.
       if (!(await moveOrder(db, { userId: order.userId }, order.id, step))) break;
       current = { ...current, status: step.to };
@@ -52,7 +53,7 @@ export function createSimulator(deps: { db: Db; bus: EventBus; speed: number }) 
   }
 
   return {
-    speed,
+    timing,
     advance,
     tick,
     start(intervalMs = TICK_MS) {

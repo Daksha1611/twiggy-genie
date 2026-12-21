@@ -138,9 +138,34 @@ interface Asked {
   cuisine: string[];
 }
 
-export function readRequest(options: Pick<SearchOptions, 'query' | 'cuisine'>): Asked {
+const namesByIndex = new WeakMap<SearchIndex, string[][]>();
+
+/** Every dish name in the catalog, without its size, as words. */
+export function dishNames(index: SearchIndex): string[][] {
+  let names = namesByIndex.get(index);
+  if (!names) {
+    const unique = new Set(
+      index.flatMap((place) =>
+        place.dishes.map(({ dish }) => dish.nameSafe.replace(/\s*\([^)]*\)\s*$/, '')),
+      ),
+    );
+    names = [...unique].map(tokenize).filter((words) => words.length > 0);
+    namesByIndex.set(index, names);
+  }
+  return names;
+}
+
+/** The words of `name` appear in a row. */
+function hasWords(words: readonly string[], name: readonly string[]): boolean {
+  return words.some((_, at) => name.every((part, i) => sameWord(part, words[at + i] ?? '')));
+}
+
+export function readRequest(
+  options: Pick<SearchOptions, 'query' | 'cuisine'>,
+  names: readonly (readonly string[])[] = [],
+): Asked {
   return {
-    query: parseQuery(options.query),
+    query: parseQuery(options.query, names),
     cuisine: tokenize(options.cuisine ?? '').filter((w) => !STOP_WORDS.has(w)),
   };
 }
@@ -217,7 +242,7 @@ export interface SearchInput {
 export function search(input: SearchInput): SearchResult {
   const { index, profile, now, options = {}, dishLimit = DISHES_PER_RESTAURANT } = input;
   const { sort = 'relevance', limit = DEFAULT_SEARCH_LIMIT, open_now: openNow = true } = options;
-  const asked = readRequest(options);
+  const asked = readRequest(options, dishNames(index));
   const { query } = asked;
 
   const extra = canonicalizeAllergens(options.exclude_allergens ?? []);
@@ -249,6 +274,7 @@ export function search(input: SearchInput): SearchResult {
     ...(query.nonveg ? { nonveg_only: true } : {}),
     ...(excluded.length ? { exclude_allergens: excluded } : {}),
     ...(query.without.length ? { without: query.without } : {}),
+    ...(query.withoutDishes.length ? { without_dishes: query.withoutDishes } : {}),
     ...(query.terms.length ? { words: query.terms } : {}),
     ...(query.dessert ? { category: 'dessert' } : {}),
     ...(options.cuisine ? { cuisine: asked.cuisine } : {}),
@@ -266,7 +292,9 @@ export function search(input: SearchInput): SearchResult {
     (!query.nonveg || dish.dietClass === 'nonveg') &&
     !(excluded.length > 0 && dish.allergensUnknown) &&
     !dish.allergens.some((a) => excluded.includes(a)) &&
-    !query.without.some((banned) => words.some((word) => sameWord(banned, word)));
+    ![...query.without, ...query.withoutDishes].some((banned) =>
+      hasWords(words, banned.split(' ')),
+    );
 
   const etaOf = (dish: Dish, place: PlaceIndex) =>
     estimateEta({

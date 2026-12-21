@@ -12,7 +12,7 @@ import {
 import type { Db } from '../db/client.js';
 import type { orders } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
-import { minutesLeft } from '../sim/schedule.js';
+import { cancellableUntil, minutesLeft } from '../sim/schedule.js';
 import { databaseNow, type Simulator } from '../sim/simulator.js';
 import type { Audit } from './audit.service.js';
 import { cartHash } from './cartHash.js';
@@ -109,6 +109,7 @@ export function createOrders(deps: {
       total: order.total,
       eta_min: order.etaMin,
       placed_at: order.placedAt.toISOString(),
+      cancellable_until: cancellableUntil(order.placedAt, simulator.timing).toISOString(),
     };
   }
 
@@ -261,7 +262,7 @@ export function createOrders(deps: {
       return {
         ...(await orderView(order)),
         timeline: timeline.map((e) => ({ status: e.status, at: e.at.toISOString() })),
-        eta_remaining_min: minutesLeft(order, await databaseNow(db), simulator.speed),
+        eta_remaining_min: minutesLeft(order, await databaseNow(db), simulator.timing),
       };
     },
 
@@ -276,7 +277,7 @@ export function createOrders(deps: {
     async cancel(ctx: Ctx, orderId: string, reason = '') {
       // Judged by where the order should be by now, not by the last tick.
       const order = await current(ctx, orderId);
-      await cancelOrder(db, ctx, order.id, reason);
+      await cancelOrder(db, ctx, order.id, simulator.timing.cancelWindowS, reason);
       bus.publish(ctx.userId, {
         type: 'order_status',
         data: {
@@ -285,7 +286,11 @@ export function createOrders(deps: {
           at: (await databaseNow(db)).toISOString(),
         },
       });
-      return { order_id: order.id, status: 'CANCELLED' as const };
+      return {
+        order_id: order.id,
+        status: 'CANCELLED' as const,
+        cancellable_until: cancellableUntil(order.placedAt, simulator.timing).toISOString(),
+      };
     },
   };
 }

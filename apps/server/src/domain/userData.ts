@@ -81,8 +81,17 @@ export async function getOrder(db: Db, { userId }: Ctx, orderId: string) {
   return order ?? null;
 }
 
-/** Only an order not yet being prepared can be cancelled. */
-export async function cancelOrder(db: Db, ctx: Ctx, orderId: string, reason = ''): Promise<void> {
+/**
+ * Only an order not yet being prepared can be cancelled. The cancel window is checked here too, on
+ * the database's clock, so an order cannot slip through between being brought up to date and this.
+ */
+export async function cancelOrder(
+  db: Db,
+  ctx: Ctx,
+  orderId: string,
+  cancelWindowS: number,
+  reason = '',
+): Promise<void> {
   const cancelled = await db.transaction(async (tx) => {
     const rows = await tx
       .update(orders)
@@ -92,6 +101,7 @@ export async function cancelOrder(db: Db, ctx: Ctx, orderId: string, reason = ''
           eq(orders.id, orderId),
           eq(orders.userId, ctx.userId),
           inArray(orders.status, CANCELLABLE),
+          gt(orders.placedAt, sql`now() - make_interval(secs => ${cancelWindowS})`),
         ),
       )
       .returning({ id: orders.id });
@@ -104,12 +114,17 @@ export async function cancelOrder(db: Db, ctx: Ctx, orderId: string, reason = ''
 
   const order = await getOrder(db, ctx, orderId);
   if (!order) throw new DomainError('ORDER_NOT_FOUND', 'There is no such order.');
+  // Still marked PLACED or ACCEPTED but refused: the window closed, so cooking is due.
+  const status = CANCELLABLE.includes(order.status) ? 'PREPARING' : order.status;
+  const until = new Date(order.placedAt.getTime() + cancelWindowS * 1000).toISOString();
   throw new DomainError(
     'CANCEL_NOT_ALLOWED',
-    `An order that is ${order.status} cannot be cancelled.`,
+    status === 'CANCELLED'
+      ? 'This order is already cancelled.'
+      : `This order is ${status} and can no longer be cancelled. The cancel window closed at ${until}.`,
     {
-      hint: 'Only orders that are PLACED or ACCEPTED can be cancelled.',
-      details: { status: order.status },
+      hint: 'Only orders that are PLACED or ACCEPTED can be cancelled. Tell the user the current status.',
+      details: { status, cancellable_until: until },
     },
   );
 }

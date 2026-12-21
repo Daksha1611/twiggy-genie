@@ -1,5 +1,5 @@
 /** An order moving to the door: the simulator, restarts, cancelling and the event stream. */
-import { trackViewSchema } from '@twiggy/shared';
+import { cancelResultSchema, trackViewSchema } from '@twiggy/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { orderEvents, orders } from '../../src/db/schema.js';
@@ -20,6 +20,8 @@ import { TEST_URL } from '../helpers/database.js';
 import { at } from '../unit/fixtures.js';
 
 const DELIVERY = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
+/** A cancel window short enough to sit through: accepted at 100 ms, cooking from 400 ms. */
+const WINDOW_S = 0.4;
 
 describe.skipIf(!TEST_URL)('order lifecycle', () => {
   let world: Commerce;
@@ -27,7 +29,7 @@ describe.skipIf(!TEST_URL)('order lifecycle', () => {
   let who: User;
 
   beforeAll(async () => {
-    world = await commerce('lifecycle', 1000);
+    world = await commerce('lifecycle', 1000, WINDOW_S);
     cheap = pick(world.entries, 'Pune', daytime);
     who = await signedIn(world, { diet: 'nonveg', allergens: [], city: 'Pune' });
   }, 60_000);
@@ -97,7 +99,8 @@ describe.skipIf(!TEST_URL)('order lifecycle', () => {
     expect(timeline.map((e) => e.status)).toEqual(DELIVERY);
     // Each step carries the time it was due, not the time the server came back.
     const [prep, travel] = [row!.etaBreakdown.prep_min!, row!.etaBreakdown.travel_min!];
-    const due = [30, 90, 90 + prep * 60, 90 + (prep + travel) * 60].map((s) => (s * 1000) / 1000);
+    const cooking = [prep, prep + travel].map((min) => WINDOW_S + (min * 60) / 1000);
+    const due = [WINDOW_S / 4, WINDOW_S, ...cooking].map((s) => s * 1000);
     const after = timeline.slice(1).map((e) => e.at.getTime() - row!.placedAt.getTime());
     after.forEach((ms, i) => expect(Math.abs(ms - due[i]!)).toBeLessThanOrEqual(2));
     expect(row!.deliveredAt).toEqual(timeline.at(-1)!.at);
@@ -106,9 +109,11 @@ describe.skipIf(!TEST_URL)('order lifecycle', () => {
   it('goes part of the way if only part of the time has passed', async () => {
     const placed = await order(who, cheap.dish.id);
     const [row] = await world.db.select().from(orders).where(eq(orders.id, placed.order_id));
-    await world.services.simulator.tick(new Date(row!.placedAt.getTime() + 89));
+    await world.services.simulator.tick(new Date(row!.placedAt.getTime() + 99));
+    expect(await status(placed.order_id)).toBe('PLACED');
+    await world.services.simulator.tick(new Date(row!.placedAt.getTime() + 399));
     expect(await status(placed.order_id)).toBe('ACCEPTED');
-    await world.services.simulator.tick(new Date(row!.placedAt.getTime() + 100));
+    await world.services.simulator.tick(new Date(row!.placedAt.getTime() + 400));
     expect(await status(placed.order_id)).toBe('PREPARING');
   });
 
@@ -122,7 +127,6 @@ describe.skipIf(!TEST_URL)('order lifecycle', () => {
   });
 
   describe('cancelling', () => {
-    /** At speed 1000: accepted at 30 ms, preparing at 90 ms. */
     const cancel = (id: string) =>
       who.agent.post(`/api/orders/${id}/cancel`).send({ reason: 'changed my mind' });
 
@@ -141,7 +145,10 @@ describe.skipIf(!TEST_URL)('order lifecycle', () => {
             .where(eq(orders.id, placed.order_id));
         }
         const res = await cancel(placed.order_id).expect(200);
-        expect(res.body).toEqual({ order_id: placed.order_id, status: 'CANCELLED' });
+        expect(cancelResultSchema.parse(res.body)).toMatchObject({
+          order_id: placed.order_id,
+          status: 'CANCELLED',
+        });
         await world.services.simulator.tick(new Date(Date.now() + 3_600_000));
         const after = await track(placed.order_id);
         expect(after.status).toBe('CANCELLED');
@@ -151,16 +158,46 @@ describe.skipIf(!TEST_URL)('order lifecycle', () => {
       }
     });
 
-    it('is refused once cooking has started, even before the simulator has noticed', async () => {
+    it('is refused once the window has closed, even before the simulator has noticed', async () => {
       const placed = await order(who, cheap.dish.id);
       await backdate(placed.order_id, 1);
       const res = await cancel(placed.order_id).expect(409);
       expect(res.body.error.code).toBe('CANCEL_NOT_ALLOWED');
-      expect(await status(placed.order_id)).not.toBe('CANCELLED');
+      expect(res.body.error.details.status).not.toBe('CANCELLED');
+      expect(res.body.error.details.status).toBe(await status(placed.order_id));
+      expect(Date.parse(res.body.error.details.cancellable_until)).toBeLessThan(Date.now());
+      expect(res.body.error.message).toContain(res.body.error.details.status);
     });
 
     it('is refused for an order that does not exist', async () => {
       expect((await cancel('ord_nope').expect(404)).body.error.code).toBe('ORDER_NOT_FOUND');
+    });
+  });
+
+  it('keeps the cancel window in real seconds, whatever SIM_SPEED is', async () => {
+    const placed = await order(who, cheap.dish.id);
+    const fast = createServices({
+      db: world.db,
+      config: { ...world.config, SIM_SPEED: 100_000, CANCEL_WINDOW_SECONDS: 120 },
+      clock: () => at('16:00'),
+    });
+    const ctx = { userId: who.id };
+    // A minute in, at a speed that would have delivered it long ago if it scaled the window.
+    await backdate(placed.order_id, 60);
+    const early = await fast.orders.track(ctx, placed.order_id);
+    expect(early.status).toBe('ACCEPTED');
+    expect(early.eta_remaining_min).toBe(early.eta_min);
+    expect(Date.parse(early.cancellable_until) - Date.parse(early.placed_at)).toBe(120_000);
+
+    await backdate(placed.order_id, 119);
+    const cancelled = await fast.orders.cancel(ctx, placed.order_id);
+    expect(cancelled.status).toBe('CANCELLED');
+    expect(cancelled.cancellable_until).toBeDefined();
+
+    const second = await order(who, cheap.dish.id);
+    await backdate(second.order_id, 121);
+    await expect(fast.orders.cancel(ctx, second.order_id)).rejects.toMatchObject({
+      code: 'CANCEL_NOT_ALLOWED',
     });
   });
 

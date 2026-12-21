@@ -223,16 +223,25 @@ export const orderViewSchema = z.strictObject({
   total: rupees,
   eta_min: minutes,
   placed_at: timestampText,
+  /** cancel_order works until this time, while the order is PLACED or ACCEPTED. */
+  cancellable_until: timestampText,
 });
 export type OrderView = z.infer<typeof orderViewSchema>;
 
 export const trackViewSchema = z.strictObject({
   ...orderViewSchema.shape,
   timeline: z.array(z.strictObject({ status: z.enum(ORDER_STATUSES), at: timestampText })),
-  /** In the order's own minutes; 0 once delivered, null once cancelled. */
+  /** Cooking and travel left, in the order's own minutes; 0 once delivered, null once cancelled. */
   eta_remaining_min: minutes.nullable(),
 });
 export type TrackView = z.infer<typeof trackViewSchema>;
+
+export const cancelResultSchema = z.strictObject({
+  order_id: z.string(),
+  status: z.literal('CANCELLED'),
+  cancellable_until: timestampText,
+});
+export type CancelResult = z.infer<typeof cancelResultSchema>;
 
 export const placeResultSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('PLACED'), order: orderViewSchema }),

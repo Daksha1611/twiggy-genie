@@ -60,5 +60,8 @@ These rules are enforced by the server, for every caller.
 - **Diet and allergies are never relaxed**, not even for those other dishes.
 - **A confirmation id works once**, for the newest preview, and only while the cart, prices and
   address are unchanged. Any attempt to use it uses it up.
-- **Orders move on their own.** `SIM_SPEED` (default 10) is how many seconds of delivery pass in one
-  second. Steps missed while the server was down are made up when it starts.
+- **Orders move on their own.** An order is `PLACED`, then `ACCEPTED`, for
+  `CANCEL_WINDOW_SECONDS` (default 120 real seconds), and can be cancelled only then. Cooking and
+  delivery then pass at `SIM_SPEED` (default 10) seconds per second, so a typical order arrives 5
+  to 8 minutes after it is placed. Order outputs give `cancellable_until`. Steps missed while the
+  server was down are made up when it starts.

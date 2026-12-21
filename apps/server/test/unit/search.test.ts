@@ -324,3 +324,86 @@ describe('when nothing matches', () => {
     }
   });
 });
+
+describe('“no” a dish against “no” an allergen', () => {
+  const nonveg = { diet: 'nonveg' as const };
+  const everything = () => names(run({}, nonveg));
+  const gone = (result: SearchResult) => {
+    const left = new Set(names(result));
+    return everything().filter((name) => !left.has(name));
+  };
+
+  it('leaves out only the dish named, and keeps every other dairy dish', () => {
+    const result = run({ query: 'no butter chicken' }, nonveg);
+    expect(result.applied_filters).toEqual(
+      expect.objectContaining({ without_dishes: ['butter chicken'] }),
+    );
+    expect(result.applied_filters.exclude_allergens).toBeUndefined();
+    expect(result.applied_filters.words).toBeUndefined();
+    expect(gone(result)).toEqual(['Butter Chicken']);
+    expect(names(result)).toEqual(expect.arrayContaining(['Kadai Paneer', 'Gulab Jamun']));
+    // Nothing was checked against ingredients, so there is nothing to warn about.
+    expect(result.note).not.toContain('checked in dish names');
+  });
+
+  it('takes several dishes joined by "or", and reads the rest of the request', () => {
+    expect(gone(run({ query: 'no butter chicken or gulab jamun' }, nonveg))).toEqual([
+      'Butter Chicken',
+      'Gulab Jamun',
+    ]);
+    expect(parseQuery('no egg biryani please', [['egg', 'biryani']])).toMatchObject({
+      withoutDishes: ['egg biryani'],
+      excludeAllergens: [],
+    });
+    expect(parseQuery('no egg, biryani please', [['egg', 'biryani']])).toMatchObject({
+      withoutDishes: [],
+      excludeAllergens: ['egg'],
+      terms: ['biryani'],
+    });
+    // "and" does not carry the "no" on: the second dish is wanted.
+    expect(parseQuery('no peanuts and butter chicken', [['butter', 'chicken']])).toMatchObject({
+      excludeAllergens: ['peanut'],
+      terms: ['butter', 'chicken'],
+    });
+  });
+
+  it.each([
+    ['no dairy', ['dairy']],
+    ['dosa without milk', ['dairy']],
+    ['no peanuts', ['peanut']],
+    ['lactose intolerant', ['dairy']],
+    ['I am lactose intolerant', ['dairy']],
+    ['I am intolerant to gluten', ['gluten']],
+    ['nut allergy', ['peanut', 'tree_nut']],
+    ['I have a peanut allergy', ['peanut']],
+    ['peanut and soy allergy', ['peanut', 'soy']],
+    ["I'm allergic to nuts", ['peanut', 'tree_nut']],
+    ['no cashew', ['tree_nut']],
+  ])('reads %s as an allergen exclusion', (query, allergens) => {
+    const parsed = parseQuery(query);
+    expect([...parsed.excludeAllergens].sort()).toEqual(allergens);
+    expect(parsed.terms.filter((term) => term !== 'dosa')).toEqual([]);
+  });
+
+  it('excludes every dish with the allergen once it is named', () => {
+    const result = run({ query: 'no dairy' }, nonveg);
+    expect(gone(result)).toEqual(['Butter Chicken', 'Gulab Jamun', 'Kadai Paneer', 'Payasam']);
+  });
+
+  it('leaves a food that is only made of an allergen to the dish names', () => {
+    const result = run({ query: 'no paneer' }, nonveg);
+    expect(result.applied_filters.exclude_allergens).toBeUndefined();
+    expect(gone(result)).toEqual(['Kadai Paneer', 'Paneer Dum Biryani']);
+    expect(result.note).toContain('paneer was checked in dish names only');
+  });
+
+  it('keeps the profile’s allergies whatever the words say', () => {
+    const result = run({ query: 'no butter chicken' }, { ...nonveg, allergens: ['dairy'] });
+    expect(names(result)).not.toContain('Kadai Paneer');
+    expect(names(result)).not.toContain('Butter Chicken');
+  });
+
+  it('reads "no non veg" as vegetarian', () => {
+    expect(names(run({ query: 'no non veg' }, nonveg))).not.toContain('Butter Chicken');
+  });
+});

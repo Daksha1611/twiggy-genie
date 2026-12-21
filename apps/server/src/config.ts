@@ -27,7 +27,9 @@ const envSchema = z
       ),
     /** Proxies in front of the server, so rate limits see the caller's address. */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-    /** How many simulated seconds pass for an order in one real second. */
+    /** Real seconds after placing during which an order can be cancelled. Not scaled. */
+    CANCEL_WINDOW_SECONDS: z.coerce.number().positive().max(3600).default(120),
+    /** How many simulated seconds of cooking and travel pass in one real second. */
     SIM_SPEED: z.coerce.number().positive().max(100_000).default(10),
     /** Holds business time at this IST time of day, e.g. "13:00". Empty means the real clock. */
     CLOCK_OVERRIDE_IST: z

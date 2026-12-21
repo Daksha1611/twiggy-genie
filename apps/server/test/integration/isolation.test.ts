@@ -127,7 +127,7 @@ describe.skipIf(!TEST_URL)('per-user isolation', () => {
   it("cannot read or cancel another user's order", async () => {
     expect(await getOrder(db, alice, bobsOrder)).toBeNull();
     expect(await listOrders(db, alice)).toEqual([]);
-    await expect(cancelOrder(db, alice, bobsOrder)).rejects.toMatchObject({
+    await expect(cancelOrder(db, alice, bobsOrder, 120)).rejects.toMatchObject({
       code: 'ORDER_NOT_FOUND',
     });
 
@@ -152,18 +152,18 @@ describe.skipIf(!TEST_URL)('per-user isolation', () => {
   });
 
   it('cancels your own order once, and only before it is being prepared', async () => {
-    await cancelOrder(db, bob, bobsOrder, 'changed my mind');
+    await cancelOrder(db, bob, bobsOrder, 120, 'changed my mind');
     expect(await getOrder(db, bob, bobsOrder)).toMatchObject({
       status: 'CANCELLED',
       cancelReason: 'changed my mind',
       cancelledAt: expect.any(Date),
     });
-    await expect(cancelOrder(db, bob, bobsOrder)).rejects.toMatchObject({
+    await expect(cancelOrder(db, bob, bobsOrder, 120)).rejects.toMatchObject({
       code: 'CANCEL_NOT_ALLOWED',
     });
 
     await order(bob, `ord_done_${suffix}`, 'DELIVERED');
-    await expect(cancelOrder(db, bob, `ord_done_${suffix}`)).rejects.toMatchObject({
+    await expect(cancelOrder(db, bob, `ord_done_${suffix}`, 120)).rejects.toMatchObject({
       code: 'CANCEL_NOT_ALLOWED',
     });
   });

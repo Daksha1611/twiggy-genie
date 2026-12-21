@@ -23,7 +23,12 @@ export function createServices({
   const bus = createEventBus();
   const audit = createAudit(db);
   const catalog = createCatalog({ db, clock });
-  const simulator = createSimulator({ db, bus, speed: config.SIM_SPEED });
+  const simulator = createSimulator({
+    db,
+    bus,
+    speed: config.SIM_SPEED,
+    cancelWindowS: config.CANCEL_WINDOW_SECONDS,
+  });
   return {
     bus,
     audit,

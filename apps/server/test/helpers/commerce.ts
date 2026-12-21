@@ -14,10 +14,13 @@ import { at } from '../unit/fixtures.js';
 import { testConfig } from './config.js';
 import { testDatabase } from './database.js';
 
-export async function commerce(suffix: string, speed = 1000) {
+export async function commerce(suffix: string, speed = 1000, cancelWindowS = 120) {
   const { db, url, close } = await testDatabase(suffix);
   await seedDatabase(db, await loadDataset());
-  const config = testConfig({ SIM_SPEED: String(speed) });
+  const config = testConfig({
+    SIM_SPEED: String(speed),
+    CANCEL_WINDOW_SECONDS: String(cancelWindowS),
+  });
   /** Business time, held where each test puts it. */
   const clock = { time: '16:00' };
   const services = createServices({ db, config, clock: () => at(clock.time) });
