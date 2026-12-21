@@ -131,3 +131,29 @@
 - The script's readings of the request texts are its own: "spicy" is level 3 or higher, "for two"
   is two of one dish, and "light" adds no limit.
 
+## Phase 3
+
+- **Libraries:** `@node-rs/argon2` 2.2.2 (its defaults are Argon2id at the OWASP minimum), `jose`
+  6.3.1, `helmet` 9.0.0, `cors` 2.8.6, `express-rate-limit` 8.7.6, `cookie-parser` 1.4.7.
+- **Stored token hash** is HMAC-SHA-256 keyed with `TOKEN_PEPPER`, rather than a bare SHA-256.
+- **The session is a 7-day JWT carrying the user's session version.** Signing out raises the
+  version, which ends every cookie of that user, on every device.
+- **A change from another origin is refused** (`FORBIDDEN_ORIGIN`): only the server's own pages and
+  `CORS_ORIGINS` may make one with the cookie. `SameSite=Lax` alone would let a page on a sibling
+  origin act. The test-token route uses no cookie and is exempt.
+- **Text fields refuse control characters** other than tabs and line breaks.
+- **`/mcp` checks the token now and answers 501** until the tools exist in Phase 5.
+- **A token needs a saved profile**, so every MCP caller has a diet and allergy list to enforce.
+- **The allergen list is required**, in the profile and the test-token request, even when empty.
+  A name the server cannot read is refused, not dropped.
+- **The test-token request** ignores extra keys, defaults `budget` to 500 and is off unless
+  `ENABLE_EVAL_TOKEN=true`.
+- **An address more than 50 km from the city centre is refused.**
+- **Rate limits per address:** 30 requests in 15 minutes on `/api/auth`, 60 a minute on
+  `/api/eval`. Behind a host's proxy, `TRUST_PROXY_HOPS` must be set or everyone shares one limit.
+- **Production refuses the example secrets.**
+- **Carts, orders and confirmations are reached only through `domain/userData.ts`**, which filters
+  every query by the caller. Phase 3 has no commerce routes or MCP tools, so isolation is tested
+  there; Phases 4 and 5 must repeat it over REST and MCP. Postgres row-level security, optional in
+  the plan, is not added.
+

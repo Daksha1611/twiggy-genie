@@ -1,21 +1,78 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import { requireMcpToken, requireSession, requireTrustedOrigin } from './auth/middleware.js';
+import type { Config } from './config.js';
+import type { Db } from './db/client.js';
+import { errorHandler, sendError } from './http/errors.js';
+import { authRoutes } from './routes/auth.js';
+import { evalRoutes } from './routes/eval.js';
+import { profileRoutes } from './routes/profile.js';
+import { tokenRoutes } from './routes/tokens.js';
 
 /** The built web app is copied here by the Dockerfile. */
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
 
-export function createApp() {
+/** Requests allowed per address. */
+export const RATE_LIMITS = {
+  auth: { windowMs: 15 * 60_000, limit: 30 },
+  eval: { windowMs: 60_000, limit: 60 },
+};
+
+function limited({ windowMs, limit }: (typeof RATE_LIMITS)['auth']) {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, res) =>
+      sendError(res, 429, 'RATE_LIMITED', 'Too many requests. Try again shortly.'),
+  });
+}
+
+export function createApp({ db, config }: { db: Db; config: Config }) {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  app.use(helmet());
+  // Browsers from other origins get no CORS headers unless listed. Other clients send no Origin.
+  app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
 
   app.get('/healthz', (_req, res) => {
     res.json({ status: 'ok' });
   });
 
+  // The tools arrive with the MCP server. The token check in front of them is already in force.
+  app.all('/mcp', requireMcpToken(db, config), (_req, res) => {
+    sendError(res, 501, 'NOT_IMPLEMENTED', 'The MCP tools are not available yet.');
+  });
+
+  const api = express.Router();
+  // Limits come first, so a flood is turned away before any body is read.
+  api.use('/auth', limited(RATE_LIMITS.auth));
+  api.use('/eval', limited(RATE_LIMITS.eval));
+  api.use(express.json({ limit: '10kb' }), cookieParser());
+
+  // Ahead of the origin check: it uses no cookie, so there is nothing to borrow.
+  if (config.ENABLE_EVAL_TOKEN) api.use('/eval', evalRoutes(db, config));
+  // Everything below acts on the session cookie.
+  api.use(requireTrustedOrigin(config));
+
+  const signedIn = requireSession(db, config);
+  api.use('/auth', authRoutes(db, config));
+  api.use(profileRoutes(db, signedIn));
+  api.use('/mcp-tokens', tokenRoutes(db, config, signedIn));
+  api.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'There is no such route.'));
+  app.use('/api', api);
+
   if (existsSync(publicDir)) {
     app.use(express.static(publicDir));
   }
 
+  app.use(errorHandler);
   return app;
 }

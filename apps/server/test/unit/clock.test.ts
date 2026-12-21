@@ -1,10 +1,10 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../../src/config.js';
 import { createClock } from '../../src/domain/clock.js';
 import { estimateEta, peakFactor } from '../../src/domain/eta.js';
 import { istMinuteOfDay, openState } from '../../src/domain/hours.js';
+import { testConfig } from '../helpers/config.js';
 import { at, PUNE, restaurant } from './fixtures.js';
 
 describe('clock override', () => {
@@ -27,10 +27,10 @@ describe('clock override', () => {
   it('refuses a value that is not a time', () => {
     for (const value of ['1pm', '24:00', '13:60', '9:00', 'noon']) {
       expect(() => createClock(value), value).toThrow(/CLOCK_OVERRIDE_IST/);
-      expect(() => loadConfig({ CLOCK_OVERRIDE_IST: value }), value).toThrow();
+      expect(() => testConfig({ CLOCK_OVERRIDE_IST: value }), value).toThrow();
     }
-    expect(loadConfig({}).CLOCK_OVERRIDE_IST).toBe('');
-    expect(loadConfig({ CLOCK_OVERRIDE_IST: ' 13:00 ' }).CLOCK_OVERRIDE_IST).toBe('13:00');
+    expect(testConfig().CLOCK_OVERRIDE_IST).toBe('');
+    expect(testConfig({ CLOCK_OVERRIDE_IST: ' 13:00 ' }).CLOCK_OVERRIDE_IST).toBe('13:00');
   });
 
   it('drives opening hours', () => {

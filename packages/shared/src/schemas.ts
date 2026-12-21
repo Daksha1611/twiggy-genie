@@ -3,7 +3,7 @@
  * above all) fails validation instead of travelling with the rest.
  */
 import { z } from 'zod';
-import { ALLERGENS, DIET_CLASSES, RECONFIRM_REASONS, UNSAFE_REASONS } from './constants.js';
+import { ALLERGENS, DIET_CLASSES, DIETS, RECONFIRM_REASONS, UNSAFE_REASONS } from './constants.js';
 
 const rupees = z.number().int().nonnegative();
 const minutes = z.number().int().nonnegative();
@@ -118,3 +118,59 @@ export const closedDetailsSchema = z.strictObject({
   alternatives: z.array(alternativeSchema),
 });
 export type ClosedDetails = z.infer<typeof closedDetailsSchema>;
+
+/* Request bodies. */
+
+/** The database cannot store NUL, and no field needs control characters beyond line breaks. */
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .regex(/^(?:\P{Cc}|[\t\n\r])*$/u, 'Control characters are not allowed.');
+
+const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
+/** Diets are accepted in any case. */
+const diet = z.preprocess(
+  (value) => (typeof value === 'string' ? value.trim().toLowerCase() : value),
+  z.enum(DIETS),
+);
+const budget = z.number().int().min(1).max(1_000_000);
+const DEFAULT_BUDGET = 500;
+/** Required, even when empty: a missing list must never read as "no allergies". */
+const allergenNames = z.array(z.string().max(40)).max(30);
+const cityName = z.string().max(60);
+
+export const signupSchema = z.strictObject({
+  email,
+  password: z.string().min(8).max(200),
+  name: text(60).default(''),
+});
+
+export const loginSchema = z.strictObject({ email, password: z.string().min(1).max(200) });
+
+export const profileInputSchema = z
+  .strictObject({
+    diet,
+    allergens: allergenNames,
+    city: cityName,
+    budget: budget.default(DEFAULT_BUDGET),
+    address_line: text(200).default(''),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+  })
+  .refine((p) => (p.lat === undefined) === (p.lng === undefined), {
+    message: 'Give both lat and lng, or neither.',
+    path: ['lat'],
+  });
+export type ProfileInput = z.infer<typeof profileInputSchema>;
+
+/** The test-token contract. Extra keys are ignored. */
+export const evalTokenSchema = z.object({
+  diet,
+  allergens: allergenNames,
+  city: cityName,
+  budget: budget.nullish().transform((value) => value ?? DEFAULT_BUDGET),
+});
+
+export const createTokenSchema = z.strictObject({ label: text(60).default('') });

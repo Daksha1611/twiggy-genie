@@ -98,5 +98,8 @@ export const ERROR_CODES = [
   'CONFIRMATION_EXPIRED',
   'ORDER_NOT_FOUND',
   'CANCEL_NOT_ALLOWED',
+  'UNKNOWN_ALLERGEN',
+  'UNKNOWN_CITY',
+  'LOCATION_OUTSIDE_CITY',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

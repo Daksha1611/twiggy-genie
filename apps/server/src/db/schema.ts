@@ -59,6 +59,8 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash'),
   name: text('name').notNull().default(''),
   isEval: boolean('is_eval').notNull().default(false),
+  /** Raised on signing out, which ends every session cookie issued before. */
+  sessionVersion: integer('session_version').notNull().default(0),
   createdAt: timestamptz('created_at').notNull().defaultNow(),
 });
 

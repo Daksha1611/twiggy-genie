@@ -22,6 +22,13 @@
       "when": 1797849991744,
       "tag": "0002_dish_allergen_check",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797862362128,
+      "tag": "0003_session_version",
+      "breakpoints": true
     }
   ]
 }

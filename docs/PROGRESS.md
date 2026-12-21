@@ -101,7 +101,52 @@ pnpm test
   clock nothing is open anywhere from 02:00 to 10:00 IST. `13:00` opens the day restaurants and
   applies the peak factor to every ETA; `16:00` avoids the factor. Neither opens the 18:00 places.
 
+## Calibration against the sample intents (done, 2026-12-21)
+
+- Delivery fee and tax are 0; `total` is the sum of item prices. The Phase 2 fee-cap tests are
+  replaced by tests of the zero fee.
+- `pnpm intents:feasibility` writes `INTENT_FEASIBILITY.md`: 17 intents can be ordered, 12 are
+  refusals or alternatives, 6 are the agent asking, and 5 cannot be met (5, 15, 20, 29, 34: their
+  city does not sell the thing).
+
+## Phase 3: auth, profile, tokens and the eval token (done except MCP isolation, 2026-12-21)
+
+### Built
+
+- `/api/auth/signup`, `login`, `logout`; `/api/me`; `PUT /api/profile`.
+- `/api/mcp-tokens` (create shows the token once, list, revoke) and the token check on `/mcp`.
+- `POST /api/eval/token`, helmet, a CORS allowlist, rate limits and one error shape.
+- `domain/userData.ts`: per-user access to carts, orders and confirmations.
+- The server now needs `DATABASE_URL`, `JWT_SECRET` and `TOKEN_PEPPER` to start (see
+  `.env.example`).
+
+### Test results (2026-12-21)
+
+- `pnpm test` with `TEST_DATABASE_URL`: 22 files, 368 tests, all pass.
+- `pnpm --filter server test:unit`: 17 files, 320 tests, all pass.
+- `pnpm build`, `pnpm typecheck`, `pnpm lint`: pass.
+- Docker image: signup, eval token, token revoke and the three attacks below checked against a
+  running container.
+- A separate review found that a copied cookie outlived signing out, that a NUL byte in a text field
+  gave a 500, and that a page on a sibling origin could create a token with the user's cookie. All
+  three are fixed and tested.
+- Migration `0003_session_version` is new: run `pnpm db:migrate` on an existing database.
+
+### Done when
+
+- [x] Integration tests pass for signup and login, wrong password, profile update, token revoke
+      giving 401 on `/mcp`, and the eval token contract (all 4 diets, unknown city giving 400)
+- [ ] User A cannot read, modify or cancel user B's cart, orders or confirmations (REST and MCP):
+      **met in the data layer only.** The commerce REST routes are Phase 4 and the MCP tools are
+      Phase 5. A's REST access to B's profile and tokens is tested now.
+
+### Carried forward
+
+- **Phase 4:** repeat the isolation tests over the cart, order and confirmation REST routes.
+- **Phase 5:** repeat them over the MCP tools, and replace the 501 on `/mcp`.
+- **Phase 10:** set `TRUST_PROXY_HOPS=1`, real secrets and `ENABLE_EVAL_TOKEN=true` on the host;
+  CI must set `TEST_DATABASE_URL`; choose `CLOCK_OVERRIDE_IST`.
+
 ### Next step
 
-Phase 3: auth, profile, tokens and the eval token, once approved. Reseed existing databases
-(`pnpm db:seed`) to store the generated descriptions.
+Phase 4: commerce services, REST, simulator and SSE, once approved.

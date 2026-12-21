@@ -14,6 +14,15 @@ pnpm db:reset && pnpm db:seed
 pnpm test
 ```
 
+## Get a test token
+
+With `ENABLE_EVAL_TOKEN=true`:
+
+```
+curl -X POST http://localhost:3000/api/eval/token -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
 ## Notes on behaviour
 
 These rules are enforced by the server, for every caller.

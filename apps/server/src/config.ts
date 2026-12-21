@@ -1,15 +1,47 @@
 import { z } from 'zod';
 import { CLOCK_OVERRIDE_PATTERN } from './domain/clock.js';
 
-const envSchema = z.object({
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  /** Holds business time at this IST time of day, e.g. "13:00". Empty means the real clock. */
-  CLOCK_OVERRIDE_IST: z
-    .string()
-    .trim()
-    .refine((v) => v === '' || CLOCK_OVERRIDE_PATTERN.test(v), 'must be HH:MM or empty')
-    .default(''),
-});
+const envSchema = z
+  .object({
+    NODE_ENV: z.string().default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    DATABASE_URL: z.string().min(1),
+    /** Signs session cookies. */
+    JWT_SECRET: z.string().min(32),
+    /** Mixed into the stored hash of every MCP token. Changing it revokes them all. */
+    TOKEN_PEPPER: z.string().min(16),
+    /** Turns on POST /api/eval/token. */
+    ENABLE_EVAL_TOKEN: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /** Browser origins that may call the API, comma separated. */
+    CORS_ORIGINS: z
+      .string()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((origin) => origin.trim().replace(/\/+$/, ''))
+          .filter(Boolean),
+      ),
+    /** Proxies in front of the server, so rate limits see the caller's address. */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    /** Holds business time at this IST time of day, e.g. "13:00". Empty means the real clock. */
+    CLOCK_OVERRIDE_IST: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || CLOCK_OVERRIDE_PATTERN.test(v), 'must be HH:MM or empty')
+      .default(''),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    for (const key of ['JWT_SECRET', 'TOKEN_PEPPER'] as const) {
+      if (env[key].includes('change-me')) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'is still the example value' });
+      }
+    }
+  });
 
 export type Config = z.infer<typeof envSchema>;
 
