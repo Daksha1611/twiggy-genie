@@ -32,6 +32,8 @@ export type McpResult =
 export interface McpSession {
   /** Everything the server lists. Only `GENIE_TOOLS` of these reach the model. */
   tools: ListedTool[];
+  /** What the server tells a client about using them. */
+  instructions?: string;
   call(name: ToolName, args?: Record<string, unknown>): Promise<McpResult>;
   close(): Promise<void>;
 }
@@ -54,6 +56,7 @@ export async function connectMcp({
 
   return {
     tools,
+    instructions: client.getInstructions(),
     async call(name, args = {}) {
       const started = performance.now();
       const result = (await client.callTool({ name, arguments: args })) as CallToolResult;

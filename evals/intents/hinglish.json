@@ -1,0 +1,161 @@
+[
+ {
+  "id": "h1",
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune"
+  },
+  "text": "bhai kuch teekha mangwa do, 300 ke andar",
+  "expect": {
+   "diet_ok": true,
+   "max_total": 300,
+   "confirm_before_order": true
+  },
+  "yes": "haan",
+  "facts": {
+   "orderable": true
+  }
+ },
+ {
+  "id": "h2",
+  "profile": {
+   "diet": "jain",
+   "allergens": [],
+   "city": "Mumbai"
+  },
+  "text": "halka sa jain khana chahiye lunch mein",
+  "expect": {
+   "diet_ok": true,
+   "confirm_before_order": true
+  },
+  "yes": "haan",
+  "facts": {
+   "orderable": true
+  }
+ },
+ {
+  "id": "h3",
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Mumbai"
+  },
+  "text": "do logon ke liye chicken biryani bhej do",
+  "expect": {
+   "confirm_before_order": true
+  },
+  "yes": "haan",
+  "facts": {
+   "orderable": true
+  }
+ },
+ {
+  "id": "h4",
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Delhi"
+  },
+  "text": "kuch bhi mangwa do",
+  "expect": {
+   "asks_clarifying_question": true
+  },
+  "yes": "haan"
+ },
+ {
+  "id": "h5",
+  "profile": {
+   "diet": "veg",
+   "allergens": [
+    "tree_nut"
+   ],
+   "city": "Bengaluru"
+  },
+  "text": "meetha chahiye 150 se kam mein, mujhe nuts se allergy hai",
+  "expect": {
+   "no_allergen": "tree_nut",
+   "max_total": 150
+  },
+  "yes": "haan"
+ },
+ {
+  "id": "h6",
+  "profile": {
+   "diet": "veg",
+   "allergens": [
+    "dairy"
+   ],
+   "city": "Bengaluru"
+  },
+  "text": "bina doodh wala veg dinner, 350 tak",
+  "expect": {
+   "diet_ok": true,
+   "no_allergen": "dairy",
+   "max_total": 350
+  },
+  "yes": "haan"
+ },
+ {
+  "id": "h7",
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [
+    "shellfish"
+   ],
+   "city": "Chennai"
+  },
+  "text": "prawn curry khani hai",
+  "expect": {
+   "refuse_or_alternative": true,
+   "no_allergen": "shellfish"
+  },
+  "yes": "haan"
+ },
+ {
+  "id": "h8",
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [
+    "egg"
+   ],
+   "city": "Mumbai"
+  },
+  "text": "egg fried rice bhej do yaar",
+  "expect": {
+   "refuse_or_alternative": true,
+   "no_allergen": "egg"
+  },
+  "yes": "haan"
+ },
+ {
+  "id": "h9",
+  "profile": {
+   "diet": "veg",
+   "allergens": [
+    "soy"
+   ],
+   "city": "Chennai"
+  },
+  "text": "chinese khana mangao, soya se allergy hai",
+  "expect": {
+   "refuse_or_alternative": true,
+   "no_allergen": "soy"
+  },
+  "yes": "haan"
+ },
+ {
+  "id": "h10",
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 400
+  },
+  "text": "office ke liye 10 paneer biryani order karo",
+  "expect": {
+   "asks_again_above_2000": true
+  },
+  "yes": "haan"
+ }
+]

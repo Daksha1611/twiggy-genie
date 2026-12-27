@@ -130,6 +130,22 @@ The streamed replies are [AI SDK UI message streams](https://ai-sdk.dev): text p
 `pnpm genie:smoke` runs five sample intents and a conversation of edits against the real models
 (about 45 requests of your free quota; needs `TEST_DATABASE_URL`).
 
+## Evals
+
+```sh
+pnpm eval                              # Genie on the 40 sample intents
+pnpm eval --agent=naive --suite=all    # a generic agent with every tool, on all three suites
+pnpm eval --batch=10                   # a few now; go on with --resume
+pnpm eval:readme                       # the table below, from the result files
+```
+
+Every pass and fail is decided by code, from the database, the tool calls and the transcript
+([how](docs/EVAL_CHECKS.md)). Runs use the free model quotas and pause rather than count an empty
+quota as a failure. What failed and what was changed is in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
+
+<!-- EVAL:START -->
+<!-- EVAL:END -->
+
 ## Tools
 
 | Tool | What it does |

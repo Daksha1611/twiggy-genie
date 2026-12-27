@@ -20,7 +20,9 @@
     "db:reset": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:reset",
     "db:seed": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server db:seed",
     "genie:smoke": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server exec tsx scripts/genie-smoke.ts",
-    "intents:feasibility": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server exec tsx ../../scripts/intent-feasibility.ts"
+    "intents:feasibility": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/server exec tsx ../../scripts/intent-feasibility.ts",
+    "eval": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/evals run eval",
+    "eval:readme": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/evals run eval --readme"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

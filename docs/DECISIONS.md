@@ -371,3 +371,19 @@ Where this differs from the Phase 6 notes above, this is what the code does now.
   on the card. The server enforces this, not only the prompt.
 - **Names come from tool results.** A name the model misspells by a letter or two is replaced with
   the one a tool returned. Longer inventions are not caught; the prompt asks for exact copies.
+
+### The eval harness (2026-12-27)
+
+- **It runs its own server** on a free port, over `<database>_eval`, wiped and seeded each time, with
+  the clock at 16:00 IST, so runs do not depend on the time of day. `--target` uses a running one.
+- **Results are read through `GET /api/eval/state`**, which needs `EVAL_ADMIN_KEY` and the eval
+  user's own token, answers only for eval users, and is absent without a long key of your own.
+- **The simulated user is rules first.** A model answers only a question no rule covers.
+- **The naive agent** gets one line of prompt plus the MCP server's own instructions, which any
+  client receives, and every tool.
+- **No model free is not a failure.** The case is retried after a wait and the run then pauses. A
+  broken rule is kept even from a conversation that could not be finished.
+- **Latency is the agent's own time per task**, summed over its turns. The runner's pauses between
+  turns, which keep it inside the per-minute limits, are not counted.
+- **Cost** is priced per model from the providers' published lists (`evals/src/metrics.ts`), since
+  one run is served by several, in place of PLAN.md's single `LLM_PRICE_IN/OUT_PER_1M`.
