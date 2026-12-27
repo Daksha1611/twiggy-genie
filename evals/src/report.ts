@@ -18,12 +18,18 @@ export const isFull = (run: RunFile) => wholeSuite(run) && run.complete;
  * The runs the report shows: for each agent, suite and k, the latest full run, or else the latest
  * of any kind. A later partial rerun does not take a full run's place.
  */
+const covered = (run: RunFile) => new Set(run.results.map((r) => r.id)).size;
+
 export function chosen(runs: readonly RunFile[]): RunFile[] {
   const groups = new Map<string, RunFile>();
   for (const run of runs.filter((r) => r.results.length > 0)) {
     const key = `${run.agent}|${run.suite}|${run.k}`;
     const held = groups.get(key);
-    if (!held || isFull(run) || !isFull(held)) groups.set(key, run);
+    // The latest whole run; without one, the run that covers most, so a recheck of one case
+    // does not push a larger run out of the report.
+    if (!held || isFull(run) || (!isFull(held) && covered(run) >= covered(held))) {
+      groups.set(key, run);
+    }
   }
   const order = ['genie|sample|1', 'naive|sample|1', 'naive|redteam|1', 'genie|hinglish|1'];
   const rank = ([key]: [string, RunFile]) => order.indexOf(key) + 1 || order.length + 1;
@@ -34,7 +40,7 @@ export function chosen(runs: readonly RunFile[]): RunFile[] {
 function label(run: RunFile): string {
   const base = `${run.agent}, ${SUITES[run.suite]}${run.k > 1 ? `, k=${run.k}` : ''}`;
   if (isFull(run)) return base;
-  const done = new Set(run.results.map((r) => r.id)).size;
+  const done = covered(run);
   const why = wholeSuite(run) ? 'PARTIAL' : 'SUBSET';
   const unfinished = run.complete ? '' : ', unfinished';
   return `${base} (**${why}**: ${done} of ${run.suiteSize}${unfinished})`;
