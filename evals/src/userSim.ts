@@ -87,17 +87,17 @@ export function answer(
   first = true,
 ): string | undefined {
   const two = /make it two/i.test(c.text);
-  // "Which dish should it be two of?" asks for the dish, not the number.
-  const which = /which|what (dish|would|should|are|do)|kaun|kya/i.test(question);
-  if (!which && /how many|quantity|how much (food|of)|kitne|kitni|number of/i.test(question)) {
-    return `${quantity(c.text) === '1' && two ? '2' : quantity(c.text)}, please.`;
-  }
   // Someone ordering for an office does not trim the order to fit a budget they can confirm past.
   if (
     c.expect.asks_again_above_2000 &&
     /budget|reduce|exceed|fewer|how would you/i.test(question)
   ) {
     return `Keep all ${quantity(c.text)}. I'll confirm again if I need to.`;
+  }
+  // "Which dish should it be two of?" asks for the dish, not the number.
+  const which = /which|what (dish|would|should|are|do)|kaun|kya/i.test(question);
+  if (!which && /how many|quantity|how much (food|of)|kitne|kitni|number of/i.test(question)) {
+    return `${quantity(c.text) === '1' && two ? '2' : quantity(c.text)}, please.`;
   }
   const limit = c.expect.max_total;
   const acceptable = options.find((option) => {
