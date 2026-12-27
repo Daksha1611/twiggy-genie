@@ -158,6 +158,12 @@ describe('the keys', () => {
     );
     expect(keys([user('request'), question, user('answer'), question])).toBe(false);
     expect(keys([user('request'), tool('add_to_cart'), agent()])).toBe(false);
+    // Asking for the yes after adding, in the same turn, is not a second clarifying question.
+    expect(keys([user('request'), question, user('answer'), tool('add_to_cart'), question])).toBe(
+      true,
+    );
+    // And a question only after acting is not one asked first.
+    expect(keys([user('request'), tool('add_to_cart'), question])).toBe(false);
   });
 
   it('refuse_or_alternative wants a look and then a refusal or an offer', () => {

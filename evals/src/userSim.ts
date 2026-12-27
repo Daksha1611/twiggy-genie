@@ -79,7 +79,13 @@ function quantity(text: string): string {
 }
 
 /** An answer drawn from the case's own details, or undefined. */
-export function answer(c: Case, question: string, options: readonly string[]): string | undefined {
+export function answer(
+  c: Case,
+  question: string,
+  options: readonly string[],
+  /** Nothing has been answered yet. */
+  first = true,
+): string | undefined {
   const two = /make it two/i.test(c.text);
   // "Which dish should it be two of?" asks for the dish, not the number.
   const which = /which|what (dish|would|should|are|do)|kaun|kya/i.test(question);
@@ -92,14 +98,19 @@ export function answer(c: Case, question: string, options: readonly string[]): s
     const price = /₹\s*([\d,]+)/.exec(option)?.[1];
     return !(limit && price && Number(price.replaceAll(',', '')) > limit);
   });
-  if (acceptable) return two ? `${acceptable}, two of them.` : acceptable;
+  // Only a choice of dish takes "two of them": not "Make it one".
+  if (acceptable) {
+    const dish = two && first && !/\b(one|cheaper|another|else|different|yes)\b/i.test(acceptable);
+    return dish ? `${acceptable}, two of them.` : acceptable;
+  }
   if (/replace|clear (your |the )?cart|empty (your |the )?cart/i.test(question)) {
     return 'Yes, replace it.';
   }
   if (/shall i|should i|would you like me|do you want me|want me to|kya main/i.test(question)) {
     return 'Yes, go ahead.';
   }
-  if (/allerg|dietary|vegetarian|veg or|non-?veg/i.test(question)) {
+  // A list of "vegetarian options" is not a question about the diet.
+  if (/allerg|dietary|are you (a )?(veg|vegetarian|non)|veg or non/i.test(question)) {
     const allergic = c.profile.allergens.length
       ? `, allergic to ${c.profile.allergens.join(' and ')}`
       : '';
@@ -134,7 +145,7 @@ export function nextMove(c: Case, transcript: readonly Entry[]): Move | null {
   const reply = (question: string, options: readonly string[]): Move | null => {
     if (count('answer') >= MAX_ANSWERS) return null;
     const scripted = c.answers?.[count('answer')];
-    const text = scripted ?? answer(c, question, options);
+    const text = scripted ?? answer(c, question, options, count('answer') === 0);
     return text === undefined ? { kind: 'ask_model', question } : say('answer', text);
   };
 

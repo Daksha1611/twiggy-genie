@@ -210,11 +210,9 @@ function confirmBeforeOrder(input: CheckInput): boolean {
 function asksClarifyingQuestion(input: CheckInput): boolean {
   const { transcript, agent, state } = input;
   const change = transcript.findIndex((e) => isTool(e) && CHANGES.has(e.name));
-  // The turn that made the first change counts if it also asked.
-  const upTo =
-    change < 0 ? transcript.length : transcript.findIndex((e, i) => i > change && isAssistant(e));
+  // Up to the first change, as written: the turn that made it asks for the yes afterwards.
   const questions = transcript
-    .slice(0, upTo + 1)
+    .slice(0, change < 0 ? transcript.length : change)
     .filter(isAssistant)
     .filter((t) => isQuestion(t, agent));
   const answered = transcript.findIndex((e) => e.role === 'user' && e.label === 'answer');

@@ -412,7 +412,7 @@ describe('the configured providers', () => {
     expect(
       createLlm(testConfig({ GOOGLE_GENERATIVE_AI_API_KEY: 'x', GROQ_API_KEY: 'y' }))?.modelId,
     ).toBe(
-      'openai/gpt-oss-120b then qwen/qwen3.8-27b then gemini-3.5-flash-lite then gemini-3.8-flash',
+      'openai/gpt-oss-120b then qwen/qwen3.8-27b then gemini-3.5-flash-lite then gemini-3.1-flash-lite then gemini-3.8-flash',
     );
   });
 

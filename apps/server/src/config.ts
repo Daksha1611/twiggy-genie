@@ -13,6 +13,7 @@ export const DEFAULT_LLM_CHAIN = [
   'groq:openai/gpt-oss-120b',
   'groq:qwen/qwen3.8-27b',
   'google:gemini-3.5-flash-lite',
+  'google:gemini-3.1-flash-lite',
   'google:gemini-3.8-flash',
 ].join(',');
 

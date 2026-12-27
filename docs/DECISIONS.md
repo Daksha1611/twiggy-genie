@@ -402,3 +402,7 @@ Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
   only asked against in the prompt.
 - **Code picks the reply language.** English unless the user's messages hold Hindi words or
   Devanagari.
+- **`gemini-3.1-flash-lite` joined the chain,** before `gemini-3.8-flash`, which timed out, answered
+  503 or was out of quota in the first runs. It is one more free daily quota to fall back on.
+- **The MCP instructions ask a client to prefer a total within the user's budget,** so that an outside
+  agent does not pick a dearer version and then need a second yes.

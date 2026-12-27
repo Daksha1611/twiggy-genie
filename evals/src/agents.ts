@@ -4,6 +4,7 @@
  * an outside client would have.
  */
 import {
+  APICallError,
   dynamicTool,
   isStepCount,
   jsonSchema,
@@ -158,7 +159,11 @@ export function naiveAgent(mcp: McpSession, model: LanguageModel): Say {
     } catch (error) {
       failure ??= error;
     }
-    const busy = GenieBusyError.isInstance(failure) || StalledError.isInstance(failure);
+    // A provider failing mid-reply says nothing about the agent either.
+    const busy =
+      GenieBusyError.isInstance(failure) ||
+      StalledError.isInstance(failure) ||
+      APICallError.isInstance(failure);
     return {
       text: busy ? BUSY_MESSAGE : text.trim(),
       cards: [],
