@@ -23,6 +23,42 @@ export function namesIn(value: unknown, into = new Set<string>()): Set<string> {
   return into;
 }
 
+/** Kept for a chat, as names are. */
+export const MAX_PRICES = 300;
+
+const PRICE_FIELDS = new Set(['price', 'unit_price', 'line_total', 'subtotal', 'total']);
+
+/** Every price in a tool result. */
+export function pricesIn(value: unknown, into = new Set<number>()): Set<number> {
+  if (Array.isArray(value)) {
+    for (const item of value) pricesIn(item, into);
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      if (PRICE_FIELDS.has(key) && typeof item === 'number') into.add(item);
+      else pricesIn(item, into);
+    }
+  }
+  return into;
+}
+
+/** The first rupee amount in `options` that no tool gave and nobody said. */
+export function inventedPrice(
+  options: readonly string[],
+  known: ReadonlySet<number>,
+  said: string,
+): number | undefined {
+  const spoken = new Set(
+    said
+      .replaceAll(/(\d),(?=\d)/g, '$1')
+      .match(/\d+/g)
+      ?.map(Number),
+  );
+  return options
+    .flatMap((option) => [...option.matchAll(/(?:₹|\brs\.?)\s*(\d[\d,]*)/gi)])
+    .map((match) => Number(match[1]!.replaceAll(',', '')))
+    .find((price) => !known.has(price) && !spoken.has(price));
+}
+
 /** Letters changed, added, dropped or swapped with a neighbour to turn one string into the other. */
 function distance(a: string, b: string): number {
   const rows = Array.from({ length: a.length + 1 }, (_, i) => [
@@ -108,7 +144,8 @@ export function cardLine(said: string, preview: PreviewView): string {
         !shown.some((name) => sentence.toLowerCase().includes(name)),
     )
     .join(' ');
-  if (kept.length <= LONGEST_LINE && ASKS.test(kept)) return kept;
+  // A bare "Yes?" asks for nothing a person can read.
+  if (kept.length <= LONGEST_LINE && ASKS.test(kept) && kept.split(/\s+/).length >= 2) return kept;
   return preview.requires_reconfirm
     ? "Here's your order. Tap Yes or type yes, and I'll ask you to confirm twice."
     : "Here's your order. Tap Yes or type yes to place it.";

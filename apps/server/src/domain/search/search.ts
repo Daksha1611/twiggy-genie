@@ -27,6 +27,7 @@ import {
   STOP_WORDS,
   sameWord,
   tokenize,
+  VEG_WORDS,
 } from './words.js';
 
 export interface SearchOptions {
@@ -164,10 +165,16 @@ export function readRequest(
   options: Pick<SearchOptions, 'query' | 'cuisine'>,
   names: readonly (readonly string[])[] = [],
 ): Asked {
-  return {
-    query: parseQuery(options.query, names),
-    cuisine: tokenize(options.cuisine ?? '').filter((w) => !STOP_WORDS.has(w)),
-  };
+  const query = parseQuery(options.query, names);
+  const cuisine: string[] = [];
+  // A diet given as a cuisine is a diet: no place cooks "vegetarian", so it would match nothing.
+  for (const word of tokenize(options.cuisine ?? '')) {
+    if (VEG_WORDS.has(word)) query.veg = true;
+    else if (word === 'jain') query.jain = true;
+    else if (word === 'nonveg') query.nonveg = true;
+    else if (!STOP_WORDS.has(word)) cuisine.push(word);
+  }
+  return { query, cuisine };
 }
 
 /** The match for what was asked, or null. Takes no account of safety, price or hours. */

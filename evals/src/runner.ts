@@ -33,10 +33,14 @@ export interface Options {
   paceMs: number;
 }
 
+/** Read once, as the code is: a file edited during a run does not change what is running. */
+let started: string | undefined;
+const commit = () => (started ??= readCommit());
+
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/** The commit a result came from, marked `+` when the code had uncommitted changes. */
-function commit(): string {
+/** The commit the running code came from, marked `+` when it had uncommitted changes. */
+function readCommit(): string {
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const changed = git('status', '--porcelain', '--', ':/apps', ':/packages', ':/evals/src');
   return `${git('rev-parse', '--short', 'HEAD')}${changed ? '+' : ''}`;
@@ -124,6 +128,7 @@ export async function runSuite(world: World, options: Options): Promise<'done' |
       .map((c) => ({ c, attempt })),
   );
   const now = todo.slice(0, options.batch ?? todo.length);
+  commit();
   console.log(`\n${run.runId}: ${now.length} to run, ${run.results.length} already done`);
 
   const deps = { ...models(world.config, run.agent), pace: pacer(options.paceMs) };

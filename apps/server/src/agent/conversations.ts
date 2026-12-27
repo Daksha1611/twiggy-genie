@@ -36,6 +36,8 @@ export interface Conversation {
   constraints?: OrderConstraints;
   /** Restaurant and dish names the tools have given, so that replies spell them as they are. */
   names?: string[];
+  /** And the prices, so that a question cannot quote one no tool gave. */
+  prices?: number[];
 }
 
 export const MAX_TURNS = 8;

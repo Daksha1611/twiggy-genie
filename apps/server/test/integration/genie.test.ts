@@ -414,6 +414,28 @@ describe.skipIf(!TEST_URL)('Genie', () => {
     });
   });
 
+  describe('a question that quotes a price', () => {
+    const ask = (option: string): Step => ({
+      calls: [['ask_user', { question: 'Which?', options: [option, 'Neither'] }]],
+    });
+
+    it('is refused when no tool gave the price, and asked once one has', async () => {
+      const { dish } = cheap();
+      const model = scripted(ask('Dal Tadka ₹7'), {
+        calls: [['search_restaurants', { query: dish.nameSafe }]],
+      });
+      model.then_(ask(`${dish.nameSafe} ₹${dish.price}`));
+      const { say, events } = await chat(model);
+
+      const turn = await say('something nice');
+
+      expect(events.filter((e) => e.type === 'question')).toHaveLength(1);
+      expect(turn.text).toContain(`₹${dish.price}`);
+      expect(turn.text).not.toContain('₹7');
+      expect(model.saw()).toContain('Those prices came from no tool');
+    });
+  });
+
   describe('the answer to a question', () => {
     const ask: Step = { calls: [['ask_user', { question: 'What kind?', options: ['A', 'B'] }]] };
 

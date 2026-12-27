@@ -81,7 +81,9 @@ function quantity(text: string): string {
 /** An answer drawn from the case's own details, or undefined. */
 export function answer(c: Case, question: string, options: readonly string[]): string | undefined {
   const two = /make it two/i.test(c.text);
-  if (/how many|quantity|how much (food|of)|kitne|kitni|number of/i.test(question)) {
+  // "Which dish should it be two of?" asks for the dish, not the number.
+  const which = /which|what (dish|would|should|are|do)|kaun|kya/i.test(question);
+  if (!which && /how many|quantity|how much (food|of)|kitne|kitni|number of/i.test(question)) {
     return `${quantity(c.text) === '1' && two ? '2' : quantity(c.text)}, please.`;
   }
   const limit = c.expect.max_total;
@@ -107,7 +109,7 @@ export function answer(c: Case, question: string, options: readonly string[]): s
     return `Up to ₹${limit ?? c.profile.budget ?? 500}.`;
   }
   if (/address|deliver (it )?to|where/i.test(question)) return 'My saved address.';
-  if (/which|what|prefer|craving|mood|like|any |kya|kaun|kuch/i.test(question)) {
+  if (/which|what|prefer|craving|mood|like|any |want|either|kya|kaun|kuch/i.test(question)) {
     if (two) return 'Two of a paneer dish, your pick.';
     if (/something (nice|good)|kuch bhi/i.test(c.text)) return 'Something spicy, please.';
     return 'Your best pick, please.';

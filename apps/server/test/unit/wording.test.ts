@@ -1,7 +1,8 @@
 /** How names are spelt in Genie's words, and what it says beside a preview card. */
 import type { PreviewView } from '@twiggy/shared';
 import { describe, expect, it } from 'vitest';
-import { cardLine, exactNames, namesIn } from '../../src/agent/wording.js';
+import { systemPrompt, writesHinglish } from '../../src/agent/prompt.js';
+import { cardLine, exactNames, inventedPrice, namesIn, pricesIn } from '../../src/agent/wording.js';
 
 describe('names', () => {
   const names = ['Dosa Junction 7', 'Dosa Junction 17', 'Paneer Tikka', 'Meghana Biryani House'];
@@ -73,5 +74,46 @@ describe('the line beside a preview card', () => {
 
   it('says that a large order is confirmed twice', () => {
     expect(cardLine('', { ...preview, requires_reconfirm: true })).toContain('confirm twice');
+  });
+});
+
+describe('a price in a question', () => {
+  const known = pricesIn({ restaurants: [{ matching_dishes: [{ price: 228 }] }], total: 1250 });
+
+  it.each([
+    ['Kadai Paneer ₹228', 'Poha'],
+    ['Under ₹300', 'Skip'],
+    ['The lot, Rs. 1,250', 'No'],
+    ['Veg thali', 'Punjabi'],
+  ])('may be "%s": a tool gave it, or the user did', (...options) => {
+    expect(inventedPrice(options, known, 'something under 300')).toBeUndefined();
+  });
+
+  it('may not be one from nowhere', () => {
+    expect(inventedPrice(['Dal Tadka (₹120)'], known, 'jain food')).toBe(120);
+  });
+});
+
+describe('the language of the reply', () => {
+  it.each(['make it two', 'order something spicy under 300', 'do you have dosa?', 'yes'])(
+    'is English for "%s"',
+    (said) => {
+      expect(writesHinglish(said)).toBe(false);
+    },
+  );
+
+  it.each(['kuch bhi mangwa do', 'do chicken biryani bhej do', 'jain khana chahiye', 'मीठा'])(
+    'follows the user for "%s"',
+    (said) => {
+      expect(writesHinglish(said)).toBe(true);
+    },
+  );
+
+  it('is told to the model', () => {
+    const profile = { diet: 'veg', allergens: [], budget: 500, city: 'Pune' } as const;
+    const prompt = (hinglish: boolean) =>
+      systemPrompt({ ...profile, allergens: [] }, undefined, hinglish);
+    expect(prompt(false)).toContain('reply in English only');
+    expect(prompt(true)).toContain('reply the same way');
   });
 });

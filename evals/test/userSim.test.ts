@@ -95,6 +95,10 @@ describe('the simulated user', () => {
     const two: Case = { ...base, text: 'make it two' };
     expect(nextMove(two, [asked, agent({ question })])).toMatchObject({ text: '2, please.' });
     expect(answer(two, 'What would you like two of?', [])).toBe('Two of a paneer dish, your pick.');
+    expect(answer(two, 'Which dish should be quantity 2?', [])).toBe(
+      'Two of a paneer dish, your pick.',
+    );
+    expect(answer(base, 'Want either, or something else?', [])).toBe('Your best pick, please.');
     expect(answer(base, 'Which one?', ['No thanks', 'Paneer Tikka ₹350', 'Poha ₹90'])).toBe(
       'Poha ₹90',
     );

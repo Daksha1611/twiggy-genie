@@ -454,3 +454,29 @@ describe('“no” a dish against “no” an allergen', () => {
     expect(names(run({ query: 'no non veg' }, nonveg))).not.toContain('Butter Chicken');
   });
 });
+
+describe('a diet given as a cuisine', () => {
+  const ask = (cuisine: string) =>
+    search({
+      index: buildIndex(catalog),
+      profile: profile(),
+      now: at('16:00'),
+      options: { cuisine },
+    });
+
+  it.each(['vegetarian', 'Veg'])('"%s" is a diet filter, not a kind of kitchen', (cuisine) => {
+    const result = ask(cuisine);
+
+    expect(result.match).toBe('exact');
+    expect(result.applied_filters.veg_only).toBe(true);
+    expect(
+      result.restaurants.flatMap((r) => r.matching_dishes.map((d) => d.diet_class)),
+    ).not.toContain('nonveg');
+  });
+
+  it('leaves the rest of the cuisine to filter', () => {
+    const names = ask('vegetarian South Indian').restaurants.map((r) => r.name);
+
+    expect(names).toEqual(['Dosa Point 3']);
+  });
+});

@@ -12,6 +12,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { INSTRUCTIONS } from './instructions.js';
+import { takingNulls, withoutNulls } from './nulls.js';
 import { failure, fromError, invalidArguments, success } from './result.js';
 import type { CallContext, Tool } from './tool.js';
 import { TOOLS } from './tools/index.js';
@@ -26,7 +27,7 @@ const listed: ListedTool[] = TOOLS.map((tool) => ({
   name: tool.name,
   title: tool.title,
   description: tool.description,
-  inputSchema: jsonSchema(tool.input, 'input'),
+  inputSchema: takingNulls(jsonSchema(tool.input, 'input')),
   outputSchema: jsonSchema(tool.output, 'output'),
   annotations: { title: tool.title, ...tool.annotations },
 }));
@@ -36,7 +37,7 @@ const BAD_ARGUMENTS_HINT =
 
 async function call(tool: Tool, context: CallContext, raw: unknown): Promise<CallToolResult> {
   try {
-    const parsed = tool.input.safeParse(raw ?? {});
+    const parsed = tool.input.safeParse(withoutNulls(raw ?? {}));
     if (!parsed.success) {
       await tool.onInvalid?.(context, (raw ?? {}) as Record<string, unknown>);
       return invalidArguments(parsed.error, BAD_ARGUMENTS_HINT);

@@ -37,11 +37,19 @@ import { readReply } from './confirmIntent.js';
 import { remember, type Conversation, type Pending } from './conversations.js';
 import { BUSY_MESSAGE, GenieBusyError, StalledError } from './llm.js';
 import { GENIE_TOOLS, withoutBlanks, type McpResult, type McpSession } from './mcpBridge.js';
-import { systemPrompt } from './prompt.js';
+import { systemPrompt, writesHinglish } from './prompt.js';
 import { baseName, fits, milderChoices } from './swap.js';
 import { GENIE_DESCRIPTIONS, slimSchema } from './toolShapes.js';
 import { usualSummary } from './usual.js';
-import { cardLine, exactNames, MAX_NAMES, namesIn } from './wording.js';
+import {
+  cardLine,
+  exactNames,
+  inventedPrice,
+  MAX_NAMES,
+  MAX_PRICES,
+  namesIn,
+  pricesIn,
+} from './wording.js';
 
 export const MAX_STEPS = 8;
 const MAX_OUTPUT_TOKENS = 700;
@@ -238,6 +246,7 @@ interface TurnState {
   holding?: boolean;
   /** Restaurant and dish names seen, for spelling them as they are. */
   names: Set<string>;
+  prices: Set<number>;
 }
 
 /** After one of these a preview card may follow, so the model's words are held until it is known. */
@@ -317,7 +326,10 @@ function toolsFor(
     if (name === 'preview_order') args = withoutBudgetLimit(args, user.budget, user.said);
     if (FOOD.includes(name)) turn.holding = true;
     const result = await traced(mcp, out, name, args, id);
-    if (result.ok) namesIn(result.data, turn.names);
+    if (result.ok) {
+      namesIn(result.data, turn.names);
+      pricesIn(result.data, turn.prices);
+    }
     if (!result.ok || (name === 'search_restaurants' && result.data.match !== 'exact')) {
       turn.blocked = true;
     }
@@ -387,6 +399,13 @@ function toolsFor(
         return {
           error:
             'You already asked about this request. Do not ask again, in words either: take the best match for the answer, add it and call preview_order.',
+        };
+      }
+      // A question may quote the user's own limits, but not the price of a dish no tool gave.
+      if (inventedPrice(options, turn.prices, `${user.said} ${user.budget}`) !== undefined) {
+        return {
+          error:
+            'Those prices came from no tool. Call search_restaurants first and ask with its dishes and prices, or give choices with no dish and no price.',
         };
       }
       ask(question, options, toolCallId);
@@ -508,7 +527,7 @@ function toolsFor(
   tools.request_cancel = tool({
     description:
       'When the user wants to cancel an order: shows them a cancel button. It cancels nothing; they must say yes. Without order_id, the latest order.',
-    inputSchema: z.object({ order_id: z.string().optional() }),
+    inputSchema: z.object({ order_id: z.string().nullish() }),
     execute: async (input, { toolCallId }) => {
       if (turn.question) return forModel('track_order', waiting());
       const args = withoutBlanks(input);
@@ -727,7 +746,15 @@ export async function runGenie({
     return out.result;
   }
 
-  const turn: TurnState = { answering: false, names: new Set(conversation.names) };
+  const turn: TurnState = {
+    answering: false,
+    names: new Set(conversation.names),
+    prices: new Set(conversation.prices),
+  };
+  /** Every message the chat still holds from the user. */
+  const said = [...conversation.turns.flat(), user]
+    .flatMap((m) => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : []))
+    .join('\n');
   /** The model's words, kept back while a card may follow. */
   let held = '';
   let failure: unknown;
@@ -738,11 +765,10 @@ export async function runGenie({
     turn.answering = conversation.asked === true && known.cartEmpty;
     turn.cartRestaurant = known.cartRestaurant;
     namesIn(known.state, turn.names);
+    pricesIn(known.state, turn.prices);
     const toolbox = toolsFor(mcp, conversation, turn, out, {
       budget: (profile.data as unknown as ProfileOutput).budget,
-      said: [...conversation.turns.flat(), user]
-        .flatMap((m) => (m.role === 'user' && typeof m.content === 'string' ? [m.content] : []))
-        .join('\n'),
+      said,
     });
     showCart = toolbox.showCart;
 
@@ -753,6 +779,7 @@ export async function runGenie({
         instructions: systemPrompt(
           profile.data as unknown as ProfileOutput,
           conversation.lastDishId,
+          writesHinglish(said),
         ),
         messages: [...historyFor(conversation.turns), user, ...known.messages],
         tools: toolbox.tools,
@@ -860,6 +887,7 @@ export async function runGenie({
   conversation.pending = turn.question ? undefined : turn.pending;
   conversation.asked = turn.question !== undefined;
   conversation.names = [...turn.names].slice(-MAX_NAMES);
+  conversation.prices = [...turn.prices].slice(-MAX_PRICES);
   // The history holds what the user was shown: where code wrote the line, the model's words go.
   const replaced = turn.preview !== undefined && !turn.question;
   const added = out.result.text.slice(failure || replaced ? 0 : spoken).trim();
