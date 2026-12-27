@@ -17,7 +17,7 @@ describe('server', () => {
     const res = await request(app()).get('/healthz');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'ok' });
+    expect(res.body).toEqual({ status: 'ok', ready: false });
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers).not.toHaveProperty('x-powered-by');

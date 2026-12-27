@@ -235,6 +235,7 @@ export function createOrders(deps: {
       };
     }
     const { order } = outcome;
+    simulator.wake();
     bus.publish(ctx.userId, { type: 'cart_updated', data: {} });
     bus.publish(ctx.userId, {
       type: 'order_status',

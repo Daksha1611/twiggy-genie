@@ -86,9 +86,10 @@ export function createCatalog({ db, clock }: { db: Db; clock: Clock }) {
   /** Read once. A failed or empty read is tried again next time. */
   function load(): Promise<Loaded> {
     loading ??= read().then(
-      (loaded) => {
-        if (loaded.entries.length === 0) loading = undefined;
-        return loaded;
+      (result) => {
+        if (result.entries.length === 0) loading = undefined;
+        else loaded = true;
+        return result;
       },
       (error: unknown) => {
         loading = undefined;
@@ -98,8 +99,12 @@ export function createCatalog({ db, clock }: { db: Db; clock: Clock }) {
     return loading;
   }
 
+  let loaded = false;
+
   return {
     load,
+    /** Whether search is ready to answer without reading the database first. */
+    isLoaded: () => loaded,
 
     async search(ctx: Ctx, options: SearchOptions = {}): Promise<SearchResult> {
       const profile = await requireProfile(db, ctx);

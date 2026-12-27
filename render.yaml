@@ -1,0 +1,28 @@
+# Render Blueprint: one free web service built from the Dockerfile. No card, no paid add-on.
+# The database is a free Neon project; its connection string is typed into Render, never kept here.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_GENERATIVE_AI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TOKEN_PEPPER
+        generateValue: true
+      - key: EVAL_ADMIN_KEY
+        generateValue: true
+      - key: ENABLE_EVAL_TOKEN
+        value: 'true'
+      - key: TRUST_PROXY_HOPS
+        value: '1'

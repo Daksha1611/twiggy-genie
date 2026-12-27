@@ -1,6 +1,8 @@
 /**
  * Moves orders along. It runs on real time, never the business clock, which may be held still.
  * The database's clock is used because `placed_at` came from it.
+ *
+ * With no order in progress the timer asks nothing, so a database that suspends when idle can.
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -23,6 +25,10 @@ export function createSimulator(deps: { db: Db; bus: EventBus } & Timing) {
   const timing: Timing = { speed, cancelWindowS };
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | undefined;
+  /** Whether an order may be in progress. True at start, to catch up after a restart. */
+  let pending = true;
+  /** Counts wake-ups, so one that arrives during a tick is not lost. */
+  let wakes = 0;
 
   /** Brings one order up to date. Also used before showing or cancelling it, so it is never stale. */
   async function advance(order: Order, now?: Date): Promise<Order> {
@@ -41,8 +47,11 @@ export function createSimulator(deps: { db: Db; bus: EventBus } & Timing) {
   }
 
   async function tick(now?: Date): Promise<void> {
+    const seen = wakes;
     const at = now ?? (await databaseNow(db));
-    for (const order of await ordersInProgress(db)) {
+    const inProgress = await ordersInProgress(db);
+    if (inProgress.length === 0 && seen === wakes) pending = false;
+    for (const order of inProgress) {
       try {
         await advance(order, at);
       } catch (error) {
@@ -56,8 +65,14 @@ export function createSimulator(deps: { db: Db; bus: EventBus } & Timing) {
     timing,
     advance,
     tick,
+    /** Called when an order is placed. */
+    wake() {
+      wakes++;
+      pending = true;
+    },
     start(intervalMs = TICK_MS) {
       const run = () => {
+        if (!pending) return;
         running ??= tick()
           .catch((error: unknown) => console.error('Simulator failed:', (error as Error).name))
           .finally(() => {

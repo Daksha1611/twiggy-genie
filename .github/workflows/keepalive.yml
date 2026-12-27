@@ -1,0 +1,19 @@
+# A backup for the UptimeRobot monitor: keeps the free web service from going to sleep.
+# Set the repository variable LIVE_URL to the deployed address; until then this does nothing.
+name: Keep alive
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: vars.LIVE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: curl -fsS --max-time 120 --retry 2 "$LIVE_URL/healthz"
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}

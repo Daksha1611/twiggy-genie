@@ -66,8 +66,9 @@ export function createApp({
   // Browsers from other origins get no CORS headers unless listed. Other clients send no Origin.
   app.use(cors({ origin: config.CORS_ORIGINS, credentials: true }));
 
+  // Touches no database, so a keep-alive ping does not wake a suspended one.
   app.get('/healthz', (_req, res) => {
-    res.json({ status: 'ok' });
+    res.json({ status: 'ok', ready: services.catalog.isLoaded() });
   });
 
   // Bearer token first, then, as the MCP spec requires, no browser from an unlisted origin.
