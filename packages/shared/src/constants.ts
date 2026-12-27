@@ -112,6 +112,9 @@ export const ERROR_CODES = [
   'UNKNOWN_CITY',
   'LOCATION_OUTSIDE_CITY',
   'PROFILE_REQUIRED',
+  'GROUP_NOT_FOUND',
+  'GROUP_CLOSED',
+  'NOT_GROUP_HOST',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

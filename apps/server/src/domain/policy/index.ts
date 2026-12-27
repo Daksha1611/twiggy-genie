@@ -39,7 +39,7 @@ export function assertOrderable(context: Context): void {
   if (!openState(restaurant, now).is_open) throw restaurantClosedError(context);
 }
 
-function assertDishOrderable(context: Context, dish: Dish): void {
+function assertDishOrderable(context: Context, dish: Dish, eaters?: CartLine['eaters']): void {
   if (dish.restaurantId !== context.restaurant.id) {
     throw new DomainError('DIFFERENT_RESTAURANT', 'A cart holds one restaurant at a time.', {
       hint: 'Finish this order, or pass replace_cart: true to start again.',
@@ -52,7 +52,7 @@ function assertDishOrderable(context: Context, dish: Dish): void {
       details: { dish_id: dish.id },
     });
   }
-  assertDishSafe(context.profile, dish);
+  for (const eater of eaters?.length ? eaters : [context.profile]) assertDishSafe(eater, dish);
 }
 
 /**
@@ -124,7 +124,7 @@ export function evaluateCart(
   }
   assertOrderable(context);
   assertQuantities(lines);
-  for (const { dish } of lines) assertDishOrderable(context, dish);
+  for (const { dish, eaters } of lines) assertDishOrderable(context, dish, eaters);
 
   const eta = estimateEta({
     from: restaurant,
@@ -149,14 +149,23 @@ export function evaluateCart(
 
   const reasons = reconfirmReasons(price.total, profile.budget);
   const set = Object.keys(constraints);
+  const shared = lines.some((line) => line.eaters?.length);
   const receipt: SafetyCheck[] = [
-    { check: 'diet', pass: true, detail: `Every dish suits a ${profile.diet} diet.` },
+    {
+      check: 'diet',
+      pass: true,
+      detail: shared
+        ? 'Every dish suits the diet of whoever chose it.'
+        : `Every dish suits a ${profile.diet} diet.`,
+    },
     {
       check: 'allergens',
       pass: true,
-      detail: profile.allergens.length
-        ? `No dish contains ${profile.allergens.join(', ')}.`
-        : 'No allergies on the profile.',
+      detail: shared
+        ? 'No dish contains anything that whoever chose it avoids.'
+        : profile.allergens.length
+          ? `No dish contains ${profile.allergens.join(', ')}.`
+          : 'No allergies on the profile.',
     },
     {
       check: 'budget',

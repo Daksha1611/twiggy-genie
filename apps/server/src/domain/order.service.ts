@@ -1,4 +1,5 @@
 /** Placing, following and cancelling the caller's orders (PLAN.md section 6.8). */
+import { cartBasket, type Basket } from './basket.js';
 import { randomBytes } from 'node:crypto';
 import {
   CONFIRMATION_TTL_MIN,
@@ -15,8 +16,6 @@ import type { EventBus } from '../events/bus.js';
 import { cancellableUntil, minutesLeft } from '../sim/schedule.js';
 import { databaseNow, type Simulator } from '../sim/simulator.js';
 import type { Audit } from './audit.service.js';
-import { cartHash } from './cartHash.js';
-import { cartLines } from './cart.service.js';
 import { findRestaurant, type Catalog } from './catalog.service.js';
 import type { Clock } from './clock.js';
 import { newConfirmationId, quoteHash } from './confirmation.service.js';
@@ -34,9 +33,7 @@ import {
   getConfirmation,
   getOrder,
   listOrders,
-  lockCart,
   orderTimeline,
-  writeCart,
   type Ctx,
   type Queries,
 } from './userData.js';
@@ -117,7 +114,11 @@ export function createOrders(deps: {
    * Everything happens under the cart's lock in one transaction. An id that reaches this is used up
    * whatever follows, so a refusal is returned from the transaction and thrown after it commits.
    */
-  async function place(ctx: Ctx, confirmationId?: string): Promise<PlaceResult> {
+  async function place(
+    ctx: Ctx,
+    confirmationId?: string,
+    basket: Basket = cartBasket,
+  ): Promise<PlaceResult> {
     if (!confirmationId) {
       const error = new DomainError(
         'CONFIRMATION_NOT_FOUND',
@@ -131,16 +132,16 @@ export function createOrders(deps: {
     const { entries } = await catalog.load();
 
     const outcome = await db.transaction(async (tx): Promise<Outcome> => {
-      const cart = await lockCart(tx, ctx);
+      await basket.lock(tx, ctx);
       const confirmation = await consumeConfirmation(tx, ctx, confirmationId);
       if (!confirmation) {
         return { kind: 'refused', error: await refusedConfirmation(tx, ctx, confirmationId) };
       }
       try {
-        const lines = await cartLines(tx, ctx);
-        if (lines.length === 0 || !cart.restaurantId) throw cartChanged();
-        const hash = cartHash({
-          restaurantId: cart.restaurantId,
+        const { restaurantId, lines } = await basket.read(tx, ctx);
+        if (lines.length === 0 || !restaurantId) throw cartChanged();
+        const hash = basket.hash({
+          restaurantId,
           lines: lines.map((l) => ({ dishId: l.dish.id, qty: l.qty, unitPrice: l.dish.price })),
           total: priceOrder(lines.map((l) => ({ qty: l.qty, unitPrice: l.dish.price }))).total,
           lat: profile.lat,
@@ -150,7 +151,7 @@ export function createOrders(deps: {
         if (hash !== confirmation.cartHash) throw cartChanged();
 
         // Again: the profile, the hours or a dish may have changed since the preview.
-        const restaurant = await findRestaurant(tx, cart.restaurantId);
+        const restaurant = await findRestaurant(tx, restaurantId);
         const constraints = (confirmation.constraints ?? {}) as OrderConstraints;
         const quote = evaluateCart(
           { profile, restaurant, now: clock(), catalog: entries },
@@ -169,7 +170,7 @@ export function createOrders(deps: {
             ctx,
             {
               id: newConfirmationId(),
-              cartHash: quoteHash(quote, profile),
+              cartHash: quoteHash(quote, profile, basket),
               restaurantId: restaurant.id,
               total: quote.price.total,
               stage: 2,
@@ -206,7 +207,7 @@ export function createOrders(deps: {
             lng: profile.lng,
           },
         });
-        await writeCart(tx, ctx, null, []);
+        await basket.taken(tx, ctx);
         await expireConfirmations(tx, ctx);
         return { kind: 'placed', order };
       } catch (error) {

@@ -42,6 +42,11 @@ export interface Profile {
 export interface CartLine {
   dish: Dish;
   qty: number;
+  /**
+   * In a group order, the people who chose this dish: it is checked against each of them. Without
+   * it, against the user who is ordering.
+   */
+  eaters?: readonly Pick<Profile, 'diet' | 'allergens'>[];
 }
 
 export interface CatalogEntry {

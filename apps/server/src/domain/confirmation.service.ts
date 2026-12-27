@@ -6,15 +6,14 @@ import { randomBytes } from 'node:crypto';
 import { CONFIRMATION_TTL_MIN, type OrderConstraints, type PreviewView } from '@twiggy/shared';
 import type { Db } from '../db/client.js';
 import type { Audit } from './audit.service.js';
-import { cartHash } from './cartHash.js';
-import { cartLines } from './cart.service.js';
+import { cartBasket, type Basket } from './basket.js';
 import { findRestaurant, type Catalog } from './catalog.service.js';
 import type { Clock } from './clock.js';
 import { DomainError } from './errors.js';
 import { evaluateCart, type Quote } from './policy/index.js';
 import { requireProfile } from './profile.service.js';
 import type { Profile } from './types.js';
-import { createConfirmation, expireConfirmations, lockCart, type Ctx } from './userData.js';
+import { createConfirmation, expireConfirmations, type Ctx } from './userData.js';
 import { quoteView } from './views.js';
 
 export const newConfirmationId = () => `cnf_${randomBytes(16).toString('hex')}`;
@@ -22,8 +21,9 @@ export const newConfirmationId = () => `cnf_${randomBytes(16).toString('hex')}`;
 export function quoteHash(
   quote: Quote,
   profile: Pick<Profile, 'lat' | 'lng'> & { addressLine: string },
+  basket: Basket,
 ): string {
-  return cartHash({
+  return basket.hash({
     restaurantId: quote.restaurant.id,
     lines: quote.lines.map((l) => ({ dishId: l.dish.id, qty: l.qty, unitPrice: l.dish.price })),
     total: quote.price.total,
@@ -39,18 +39,19 @@ export function createPreviews(deps: { db: Db; clock: Clock; catalog: Catalog; a
   return async function preview(
     ctx: Ctx,
     constraints: OrderConstraints = {},
+    basket: Basket = cartBasket,
   ): Promise<PreviewView> {
     const profile = await requireProfile(db, ctx);
     const { entries } = await catalog.load();
     const now = clock();
     try {
       const { row, quote } = await db.transaction(async (tx) => {
-        const cart = await lockCart(tx, ctx);
-        const lines = await cartLines(tx, ctx);
-        if (lines.length === 0 || !cart.restaurantId) {
+        await basket.lock(tx, ctx);
+        const { restaurantId, lines } = await basket.read(tx, ctx);
+        if (lines.length === 0 || !restaurantId) {
           throw new DomainError('CART_EMPTY', 'The cart is empty.', { hint: 'Add a dish first.' });
         }
-        const restaurant = await findRestaurant(tx, cart.restaurantId);
+        const restaurant = await findRestaurant(tx, restaurantId);
         const quote = evaluateCart(
           { profile, restaurant, now, catalog: entries },
           lines,
@@ -62,7 +63,7 @@ export function createPreviews(deps: { db: Db; clock: Clock; catalog: Catalog; a
           ctx,
           {
             id: newConfirmationId(),
-            cartHash: quoteHash(quote, profile),
+            cartHash: quoteHash(quote, profile, basket),
             restaurantId: restaurant.id,
             total: quote.price.total,
             stage: 1,

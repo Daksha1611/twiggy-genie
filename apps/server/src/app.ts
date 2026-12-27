@@ -19,6 +19,7 @@ import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chat.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { evalRoutes } from './routes/eval.js';
+import { groupRoutes } from './routes/group.js';
 import { reportRoutes } from './routes/report.js';
 import { profileRoutes } from './routes/profile.js';
 import { streamRoutes } from './routes/stream.js';
@@ -100,6 +101,7 @@ export function createApp({
   api.use(profileRoutes(db, signedIn));
   api.use('/mcp-tokens', tokenRoutes(db, config, signedIn));
   api.use(commerceRoutes(services, signedIn));
+  api.use(groupRoutes(services, signedIn));
   api.use(reportRoutes(signedIn));
   api.use(streamRoutes(services.bus, signedIn));
   api.use(suggestionRoutes({ services, weather, signedIn }));

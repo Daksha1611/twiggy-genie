@@ -38,6 +38,9 @@ const DOMAIN_STATUS: Partial<Record<ErrorCode, number>> = {
   CART_CHANGED: 409,
   CONFIRMATION_ALREADY_USED: 409,
   CONFIRMATION_EXPIRED: 409,
+  GROUP_NOT_FOUND: 404,
+  GROUP_CLOSED: 409,
+  NOT_GROUP_HOST: 403,
 };
 
 /** The HTTP status of a domain error's code. */

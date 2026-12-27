@@ -5,6 +5,7 @@ import {
   MessageCircle,
   Plug,
   ReceiptText,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
@@ -17,6 +18,7 @@ import { Badge, Button, cn } from './ui';
 const PAGES: [to: string, label: string, icon: LucideIcon][] = [
   ['/', 'Chat', MessageCircle],
   ['/orders', 'Orders', ReceiptText],
+  ['/group', 'Group', Users],
   ['/connect', 'Connect', Plug],
   ['/evals', 'Evals', FlaskConical],
 ];

@@ -2,6 +2,7 @@
 import type { Config } from '../config.js';
 import type { Db } from '../db/client.js';
 import { createEventBus } from '../events/bus.js';
+import { createGroups } from './group.service.js';
 import { createSimulator } from '../sim/simulator.js';
 import { createAudit } from './audit.service.js';
 import { createCarts } from './cart.service.js';
@@ -31,6 +32,8 @@ export function createServices({
     speed: config.SIM_SPEED,
     cancelWindowS: config.CANCEL_WINDOW_SECONDS,
   });
+  const preview = createPreviews({ db, clock, catalog, audit });
+  const orders = createOrders({ db, clock, catalog, audit, bus, simulator });
   return {
     bus,
     clock,
@@ -39,8 +42,9 @@ export function createServices({
     simulator,
     profile: (ctx: Ctx) => requireProfile(db, ctx),
     carts: createCarts({ db, clock, catalog, audit, bus }),
-    preview: createPreviews({ db, clock, catalog, audit }),
-    orders: createOrders({ db, clock, catalog, audit, bus, simulator }),
+    preview,
+    orders,
+    groups: createGroups({ db, clock, catalog, audit, preview, place: orders.place }),
   };
 }
 

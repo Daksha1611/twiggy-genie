@@ -103,6 +103,34 @@ test('order by voice, start to finish', async ({ page }) => {
   await expect(page.getByTestId('order-tracker')).toBeVisible();
 });
 
+test('two people build one group order, each by their own rules', async ({ page, browser }) => {
+  await onboard(page);
+  await page.getByRole('link', { name: 'Group' }).click();
+  await page.getByRole('button', { name: 'Start' }).first().click();
+  await expect(page).toHaveURL(/\/g\/[A-Z0-9]{8}$/);
+
+  // A second person, in their own browser session, opens the link before signing up.
+  const context = await browser.newContext();
+  const friend = await context.newPage();
+  await friend.goto(page.url());
+  await expect(friend).toHaveURL(/\/login$/);
+  await onboard(friend);
+  // Back at the invite without opening the link again.
+  await expect(friend).toHaveURL(page.url());
+  await friend.getByRole('button', { name: /^Add / }).first().click();
+
+  await page.getByRole('button', { name: /^Add / }).first().click();
+  await expect(page.getByTestId('group-person')).toHaveCount(2);
+  await expect(page.getByTestId('group-person').nth(1)).toContainText('×');
+  await expect(friend.getByRole('button', { name: 'Review order' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Review order' }).click();
+  await page.getByRole('button', { name: 'Yes, place order' }).click();
+  await expect(page.getByTestId('group-placed')).toBeVisible();
+  await expect(friend.getByTestId('group-placed')).toBeVisible({ timeout: 15_000 });
+  await context.close();
+});
+
 test('a change made over MCP appears in the open cart', async ({ page, request, isMobile }) => {
   await onboard(page);
   await page.getByRole('link', { name: 'Connect' }).click();
