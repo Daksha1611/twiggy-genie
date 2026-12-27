@@ -1,16 +1,41 @@
 # Twiggy Genie
 
-A food-ordering backend with a remote MCP server and a chat app, built for a hackathon. The full
-guide comes with deployment; `PLAN` phases and their status are in
-[`docs/PROGRESS.md`](docs/PROGRESS.md).
+Food ordering that an AI agent can be trusted with. One Node server offers a chat app (Genie), a
+REST API and a remote MCP server, and the rules that keep an order safe (diet, allergies, the second
+yes on large orders, a human's yes before anything is placed) are **enforced in code for every one
+of them**, not asked of a model in a prompt. It runs entirely on free tiers: ₹0, no card.
+
+| | |
+|---|---|
+| Live app | _added once deployed_ |
+| Demo video | _added once recorded_ |
+| MCP endpoint | `<live URL>/mcp` (Streamable HTTP, Bearer token) |
+| Design | [ARCHITECTURE.md](ARCHITECTURE.md) |
+
+The host is a free instance that sleeps when idle: a first request after a quiet spell can take
+about a minute.
+
+## Get a test token
+
+```bash
+BASE=http://localhost:3000   # or the live URL above
+curl -X POST "$BASE/api/eval/token" -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# {"token":"twg_..."}
+```
+
+`diet` is `veg`, `nonveg`, `jain` or `eggetarian`; `city` is Bengaluru, Delhi, Hyderabad, Mumbai or
+Pune. Each call makes a new test user with that profile. It needs `ENABLE_EVAL_TOKEN=true`.
 
 ## Run it locally
 
-```
+Needs Node 22, pnpm and Docker (or any Postgres 16).
+
+```bash
 cp .env.example .env    # set DB_PORT and both URLs if 5432 is taken
 docker compose up -d --wait db
 pnpm i
-pnpm app                            # builds, migrates, seeds; http://localhost:3000
+pnpm app                # builds, migrates, seeds; http://localhost:3000
 ```
 
 Set `CLOCK_OVERRIDE_IST=16:00` in `.env`, or before `pnpm app`, to order at any hour: by the real
@@ -18,18 +43,56 @@ clock few restaurants are open late at night.
 
 For development, run these two and open <http://localhost:5173>:
 
-```
+```bash
 pnpm --filter @twiggy/server dev
 pnpm --filter @twiggy/web dev
 ```
 
 Tests:
 
-```
+```bash
 pnpm test                                # the database tests need TEST_DATABASE_URL
 npx playwright install chromium          # once
 pnpm test:e2e                            # in the browser; needs TEST_DATABASE_URL, costs no quota
 ```
+
+## Environment variables
+
+All are in [`.env.example`](.env.example), with what each does. The ones that matter:
+
+| Variable | Needed | What it is |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres connection string |
+| `JWT_SECRET`, `TOKEN_PEPPER` | yes | Signs session cookies; keys the MCP token hashes |
+| `GOOGLE_GENERATIVE_AI_API_KEY`, `GROQ_API_KEY` | for chat | Free keys; MCP and REST work without them |
+| `ENABLE_EVAL_TOKEN` | for tests | Turns on `POST /api/eval/token` |
+| `AUTO_SETUP_DB` | hosting | Migrate at start and seed an empty database (on in the Docker image) |
+| `TRUST_PROXY_HOPS` | hosting | Proxies in front, so rate limits see the caller |
+| `SIM_SPEED`, `CANCEL_WINDOW_SECONDS` | no | How fast deliveries move; how long an order can be cancelled |
+| `CLOCK_OVERRIDE_IST` | no | Holds the time of day used for opening hours |
+
+## Deploy (free)
+
+The database is a free [Neon](https://neon.com) project and the app a free
+[Render](https://render.com) web service built from the `Dockerfile`; neither asks for a card. In
+Render choose **New → Blueprint**, connect this repository, and fill in `DATABASE_URL` and the two
+model keys; [`render.yaml`](render.yaml) sets the rest, and the server creates its own tables. To
+keep it awake, point an uptime monitor at `/healthz` every 5 minutes, or set the repository variable
+`LIVE_URL` for [the keep-alive workflow](.github/workflows/keepalive.yml).
+
+## Guardrails
+
+| Rule | Where it is enforced |
+|---|---|
+| Diet and allergens | The policy engine, at add, update, preview and again at place |
+| A dish with no allergen information | Refused for anyone with an allergy |
+| A human agrees before an order | `place_order` needs a single-use id from `preview_order`; Genie's model is never given the tool |
+| The cart has not changed since | The id is tied to a hash of the dishes, prices, total and address |
+| Large orders | Above ₹2,000 or the budget, a second server-issued id |
+| Injected instructions in restaurant text | Descriptions are never returned; names are sanitised and labelled untrusted |
+| One user's data | Every query filters by the caller; another user's id reads as not found |
+
+The evals test these with a generic agent that has every tool and no prompt of ours.
 
 ## The web app
 
@@ -103,6 +166,27 @@ from its README)
   }
 }
 ```
+
+## Bonus features
+
+**Hinglish.** "kuch teekha aur sasta, paneer wala" is read as spicy, cheapest first. "moongphali
+nahi" and "bina pyaaz" leave those out rather than search for them. Words in Devanagari work too.
+
+**Voice.** The mic button takes an order in Indian English or Hindi, and "Read replies aloud" speaks
+the answers, with the total, before you say yes. It uses the browser's speech service (Chrome sends
+the audio to Google to transcribe it) and is hidden where a browser has none.
+
+**Group orders.** *Group* in the app: a host picks a restaurant and shares a link or code; friends
+add their own dishes. Each dish is checked against the diet and allergies of **the person who chose
+it**, when added and again at preview and place. Everyone sees the split and a warning of what
+someone in the group avoids, without names. Only the host can confirm, with the same single-use id
+as any order. Routes: `POST /api/group`, `GET /api/group/:code`,
+`PUT /api/group/:code/items/:dishId`, `POST /api/group/:code/preview` and `/place`.
+
+**Time and weather.** The chat opens with ideas for the hour in India and the weather in your city
+([Open-Meteo](https://open-meteo.com), no key): something hot in the rain, something cold in the
+heat. Only dishes you can order now are offered. The dataset has no chai or pakora, so a rainy day
+suggests Medu Vada, Vada Pav or Pav Bhaji.
 
 ## Genie (the chat agent)
 
@@ -221,3 +305,17 @@ These rules are enforced by the server, for every caller.
   delivery then pass at `SIM_SPEED` (default 10) seconds per second, so a typical order arrives 5
   to 8 minutes after it is placed. Order outputs give `cancellable_until`. Steps missed while the
   server was down are made up when it starts.
+
+## Known limitations
+
+- **An outside agent's "yes" cannot be checked.** The server demands a fresh preview before
+  `place_order`, but cannot know a human agreed. Only Genie keeps the tool away from its model.
+- **Free model quotas are small.** Chat can run out for the day; MCP and REST never call a model.
+- **Evals:** the final prompt changes have not had a full rerun, and two checks are weaker than the
+  rest. Failures, fixes and what is unproven are in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
+- **One server.** The order simulator and the live-update bus are in the process; see
+  [ARCHITECTURE.md](ARCHITECTURE.md#scaling).
+- **Free hosting sleeps** without a keep-alive, and deliveries are simulated: nothing is cooked,
+  paid for or delivered.
+- **Allergen data is the dataset's.** Where it says nothing, the dish is refused to anyone with an
+  allergy; where it is wrong, so are we.

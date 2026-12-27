@@ -13,6 +13,22 @@ What has been checked, on 2026-12-21:
 | `claude mcp add` and `claude mcp list` | yes, shows Connected |
 | The Claude Code conversation in part B | **no**: that run is yours |
 
+## Against the live server
+
+Skip step 0. Make the token from the live URL, then use `$BASE/mcp` wherever a command below says
+`http://localhost:3000/mcp`:
+
+```bash
+BASE=https://<your-service>.onrender.com
+TOKEN=$(curl -s -X POST "$BASE/api/eval/token" \
+  -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' \
+  | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+```
+
+The live clock is real, so run the steps between about 11:00 and 22:00 IST, when the restaurants
+used here are open.
+
 ## 0. Start the server
 
 From the repo root. These commands use port 55432 for Postgres, so they work when 5432 is taken.

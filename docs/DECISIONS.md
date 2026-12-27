@@ -415,3 +415,34 @@ Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
   search, rest on the prompt alone.
 - **The report shows the latest whole run;** without one, the run covering the most cases, so
   rechecking a few cases does not push a larger run out.
+
+## Phase 9 (2026-12-27)
+
+- **Order of work:** Hinglish, suggestions, voice, group orders, as in the plan.
+- **Hinglish is word lists, not a model call.** "X nahi" and "bina X" leave X out, for a fixed list
+  of foods: before this, "bina moongphali" searched for peanuts. No allergen rule depends on it.
+- **The dataset has no chai, pakora or samosa,** so a rainy day suggests Medu Vada, Vada Pav and Pav
+  Bhaji. Suggestions only offer dishes that an exact search finds for this user now.
+- **Voice uses the browser's speech APIs:** free and no server change. A spoken yes is read by the
+  same code as a typed one.
+- **Group orders check each dish against whoever chose it,** not against the host. Otherwise a
+  vegetarian host's rules would refuse a friend's chicken, and a friend's allergy would go unchecked.
+- **A group goes through the same preview and place as a cart** (`domain/basket.ts`), so the
+  single-use id, second yes and audit cannot drift apart. The hash is tagged with the group and who
+  chose what.
+- **What others see:** people are "Host" and "Friend 1", with their dishes and share; allergies only
+  as one combined list with no names.
+- **A group lasts 2 hours, holds 10 people,** and uses the usual per-dish and per-order limits.
+  Friends from another city can open the link; the food goes to the host's address.
+- **No MCP tools for groups.** The plan marks them optional, and the eight required tools are fixed.
+
+## Phase 10 (2026-12-27)
+
+- **The server migrates at start and seeds an empty database** (`AUTO_SETUP_DB`, on in the image):
+  a free host has no shell or pre-deploy step, and the database string then only has to be typed
+  into the host.
+- **An idle simulator does not poll,** so a free Neon database can sleep (100 compute hours a month).
+- **`/healthz` does not touch the database,** so keep-alive pings do not wake it.
+- **Two spare models end the chain** (`gpt-oss-20b`, `gemini-3-flash-preview`) for days when the
+  other quotas are used up. Each completed an order up to the preview when tried.
+

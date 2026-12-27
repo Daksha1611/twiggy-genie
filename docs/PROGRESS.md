@@ -431,5 +431,48 @@ what was found and fixed is in [EVAL_LOG.md](EVAL_LOG.md).
 
 ### Next step
 
-Phase 9, once approved.
+Phases 9 and 10, asked for together on 2026-12-27.
 
+## Phase 9: Bonus features (2026-12-27)
+
+Hinglish (`bonus/hinglish.ts`), time and weather ideas (`bonus/suggestions.ts`), voice
+(`web/lib/voice.ts`) and group orders (`domain/group.service.ts`, `/g/:code`). No new dependency.
+
+### Done when
+
+- [x] Hinglish intents pass at the English rate: 10/10, run at `9bfdc66`, before the word-list changes
+- [ ] Order end to end by voice in Chrome: passes in the browser test with a stand-in for the speech
+      service; **a real microphone is yours to try**
+- [x] Two browser sessions build one group order; a friend's allergen add is blocked by their profile
+- [x] Suggestions change with the time of day and the weather (rain gives Medu Vada and the like;
+      there is no chai or pakora in the data)
+
+## Phase 10: Deploy, docs, CI and polish (2026-12-27)
+
+`render.yaml`, CI, the keep-alive workflow, database set-up at start, README, ARCHITECTURE.md and
+DEMO_SCRIPT.md. The production image was run against an empty Postgres with 512 MB: healthy in under
+4 s, tokens for all four diets, `/mcp` 401 without one, 13 tools listed by Inspector, about 54 MB.
+
+### Final checklist (PLAN section 14)
+
+Contract
+- [ ] `POST {LIVE}/api/eval/token` with each diet: **waits for the deploy** (passes in the image)
+- [ ] `{LIVE}/mcp` in Inspector, 401 without a token: **waits for the deploy** (passes in the image)
+- [x] All 8 required tools, exact names
+- [x] `place_order` refuses missing, invalid, expired, reused, other users' and changed-cart ids
+- [ ] Repo is public (yes; created 2026-12-21). **You confirm that was after the brief unlocked**
+
+Core
+- [x] M1 · M2 · M4 · M5 (server-enforced; naive-agent eval, with the figures in EVAL_LOG)
+- [ ] M3: schemas, per-user auth and Inspector checked; **the Claude Code CLI run and screenshots are yours**
+- [x] M6: 40 intents, 10 Hinglish and the red team, with the figures in the README
+- [x] G1 · G2 · G3
+- [x] Bonus: Hinglish · voice · group orders · time and weather (voice: see above)
+- [ ] README, ARCHITECTURE.md, CI and tests are done; **deploy and keep-alive wait for you**
+- [x] ₹0 spent: free tiers, no card
+
+### Open issues
+
+- The live URL and demo video are placeholders in the README.
+- Evals have not been rerun on the final code.
+- After deploying, check that rate limits see each caller (`TRUST_PROXY_HOPS`).
