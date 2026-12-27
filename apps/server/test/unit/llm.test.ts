@@ -407,12 +407,12 @@ describe('the configured providers', () => {
   it('are those of the chain that have a key, in its order', () => {
     expect(createLlm(testConfig())).toBeNull();
     expect(createLlm(testConfig({ GROQ_API_KEY: 'x' }))?.modelId).toBe(
-      'openai/gpt-oss-120b then qwen/qwen3.8-27b',
+      'openai/gpt-oss-120b then qwen/qwen3.8-27b then openai/gpt-oss-20b',
     );
     expect(
       createLlm(testConfig({ GOOGLE_GENERATIVE_AI_API_KEY: 'x', GROQ_API_KEY: 'y' }))?.modelId,
     ).toBe(
-      'openai/gpt-oss-120b then qwen/qwen3.8-27b then gemini-3.5-flash-lite then gemini-3.1-flash-lite then gemini-3.8-flash',
+      'openai/gpt-oss-120b then qwen/qwen3.8-27b then gemini-3.5-flash-lite then gemini-3.1-flash-lite then gemini-3.8-flash then openai/gpt-oss-20b then gemini-3-flash-preview',
     );
   });
 

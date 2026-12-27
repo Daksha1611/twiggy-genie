@@ -15,6 +15,9 @@ export const DEFAULT_LLM_CHAIN = [
   'google:gemini-3.5-flash-lite',
   'google:gemini-3.1-flash-lite',
   'google:gemini-3.8-flash',
+  // Spares, for when the daily quotas above are used up.
+  'groq:openai/gpt-oss-20b',
+  'google:gemini-3-flash-preview',
 ].join(',');
 
 const llmChain = z
