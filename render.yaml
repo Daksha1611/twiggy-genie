@@ -25,5 +25,6 @@ services:
         generateValue: true
       - key: ENABLE_EVAL_TOKEN
         value: 'true'
+      # Render's edge and load balancers each add an address; measured, not assumed.
       - key: TRUST_PROXY_HOPS
-        value: '1'
+        value: '3'

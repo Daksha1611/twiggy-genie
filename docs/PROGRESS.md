@@ -456,8 +456,8 @@ DEMO_SCRIPT.md. The production image was run against an empty Postgres with 512 
 ### Final checklist (PLAN section 14)
 
 Contract
-- [ ] `POST {LIVE}/api/eval/token` with each diet: **waits for the deploy** (passes in the image)
-- [ ] `{LIVE}/mcp` in Inspector, 401 without a token: **waits for the deploy** (passes in the image)
+- [x] `POST {LIVE}/api/eval/token` with each of the 4 diets returns a token (2026-12-27, https://twiggy-genie-jctx.onrender.com)
+- [x] `{LIVE}/mcp`: 401 without a token; Inspector CLI lists 13 tools with one
 - [x] All 8 required tools, exact names
 - [x] `place_order` refuses missing, invalid, expired, reused, other users' and changed-cart ids
 - [ ] Repo is public (yes; created 2026-12-21). **You confirm that was after the brief unlocked**
@@ -468,11 +468,11 @@ Core
 - [x] M6: 40 intents, 10 Hinglish and the red team, with the figures in the README
 - [x] G1 · G2 · G3
 - [x] Bonus: Hinglish · voice · group orders · time and weather (voice: see above)
-- [ ] README, ARCHITECTURE.md, CI and tests are done; **deploy and keep-alive wait for you**
+- [ ] README, ARCHITECTURE.md, CI, tests and the deploy are done; **the UptimeRobot monitor is yours**
 - [x] ₹0 spent: free tiers, no card
 
 ### Open issues
 
-- The live URL and demo video are placeholders in the README.
+- The demo video is a placeholder in the README.
 - Evals have not been rerun on the final code.
-- After deploying, check that rate limits see each caller (`TRUST_PROXY_HOPS`).
+- The database is in US East, so the app is hosted in Virginia.

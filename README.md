@@ -7,9 +7,9 @@ of them**, not asked of a model in a prompt. It runs entirely on free tiers: ₹
 
 | | |
 |---|---|
-| Live app | _added once deployed_ |
+| Live app | <https://twiggy-genie-jctx.onrender.com> |
 | Demo video | _added once recorded_ |
-| MCP endpoint | `<live URL>/mcp` (Streamable HTTP, Bearer token) |
+| MCP endpoint | `https://twiggy-genie-jctx.onrender.com/mcp` (Streamable HTTP, Bearer token) |
 | Design | [ARCHITECTURE.md](ARCHITECTURE.md) |
 
 The host is a free instance that sleeps when idle: a first request after a quiet spell can take
@@ -18,7 +18,7 @@ about a minute.
 ## Get a test token
 
 ```bash
-BASE=http://localhost:3000   # or the live URL above
+BASE=https://twiggy-genie-jctx.onrender.com   # or http://localhost:3000
 curl -X POST "$BASE/api/eval/token" -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # {"token":"twg_..."}

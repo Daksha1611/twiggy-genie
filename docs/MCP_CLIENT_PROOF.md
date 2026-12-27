@@ -19,7 +19,7 @@ Skip step 0. Make the token from the live URL, then use `$BASE/mcp` wherever a c
 `http://localhost:3000/mcp`:
 
 ```bash
-BASE=https://<your-service>.onrender.com
+BASE=https://twiggy-genie-jctx.onrender.com
 TOKEN=$(curl -s -X POST "$BASE/api/eval/token" \
   -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' \
