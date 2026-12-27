@@ -10,6 +10,7 @@ import {
   type SearchSort,
   type UnavailableReason,
 } from '@twiggy/shared';
+import { preferredSort } from '../../bonus/hinglish.js';
 import { nextOpening } from '../closed.js';
 import { DomainError } from '../errors.js';
 import { estimateEta, haversineKm } from '../eta.js';
@@ -248,7 +249,12 @@ export interface SearchInput {
 
 export function search(input: SearchInput): SearchResult {
   const { index, profile, now, options = {}, dishLimit = DISHES_PER_RESTAURANT } = input;
-  const { sort = 'relevance', limit = DEFAULT_SEARCH_LIMIT, open_now: openNow = true } = options;
+  const { limit = DEFAULT_SEARCH_LIMIT, open_now: openNow = true } = options;
+  // "Relevance" is what callers send by default, so the user's own "cheap" or "quick" wins over it.
+  const sort =
+    options.sort && options.sort !== 'relevance'
+      ? options.sort
+      : (preferredSort(options.query) ?? 'relevance');
   const asked = readRequest(options, dishNames(index));
   const { query } = asked;
 

@@ -4,6 +4,7 @@
  * silently would answer a different question.
  */
 import type { Allergen } from '@twiggy/shared';
+import { normalizeHinglish } from '../../bonus/hinglish.js';
 import { canonicalizeAllergens } from '../policy/synonyms.js';
 import {
   DESSERT_WORDS,
@@ -97,7 +98,7 @@ export function parseQuery(
   query = '',
   dishNames: readonly (readonly string[])[] = [],
 ): ParsedQuery {
-  let text = query.toLowerCase();
+  let text = normalizeHinglish(query);
   const parsed: ParsedQuery = {
     terms: [],
     optional: [],

@@ -154,6 +154,33 @@ describe('matching words', () => {
   });
 });
 
+describe('Hinglish', () => {
+  it('reads foods to avoid, whichever side the "no" is on', () => {
+    for (const query of [
+      'bina moongphali',
+      'moongphali nahi chahiye',
+      'peanut mat dalna',
+      'बिना मूंगफली',
+    ]) {
+      expect(parseQuery(query), query).toMatchObject({ excludeAllergens: ['peanut'], terms: [] });
+    }
+    expect(parseQuery('paneer bina pyaaz')).toMatchObject({
+      terms: ['paneer'],
+      without: ['onion'],
+    });
+    expect(parseQuery('teekha nahi')).toMatchObject({ maxSpice: 2, terms: [] });
+    expect(parseQuery('kuch halka')).toMatchObject({ maxSpice: 2, terms: [] });
+    expect(parseQuery('कुछ तीखा')).toMatchObject({ minSpice: 3, terms: [] });
+  });
+
+  it('sorts by price for "sasta" and by time for "jaldi"', () => {
+    expect(run({ query: 'kuch sasta', sort: 'relevance' }).applied_filters.sort).toBe('price');
+    expect(run({ query: 'jaldi kuch meetha' }).applied_filters.sort).toBe('eta');
+    expect(run({ query: 'sasta', sort: 'rating' }).applied_filters.sort).toBe('rating');
+    expect(run({ query: 'paneer' }).applied_filters.sort).toBe('relevance');
+  });
+});
+
 describe('limits said in words', () => {
   it('reads price, time and foods to avoid', () => {
     expect(

@@ -109,7 +109,8 @@ export const STOP_WORDS = set(
    allergic allergy allergies free intolerant intolerance
    have has had m s ve im not dont
    problem worry worries rush hurry issue feel
-   kuch chahiye chahie khana khaana mujhe hume do ek teen wala wali hai ho lao mangao jaldi sasta`,
+   kuch chahiye chahie khana khaana mujhe hume do ek teen wala wali hai ho lao mangao jaldi sasta
+   cheapest quickest fastest nahi nahin na bhi thoda mat`,
 );
 
 export const SPICY_WORDS = set('spicy teekha teekhi tikha tikhi chatpata spicey');
