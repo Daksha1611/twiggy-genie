@@ -387,3 +387,18 @@ Where this differs from the Phase 6 notes above, this is what the code does now.
   turns, which keep it inside the per-minute limits, are not counted.
 - **Cost** is priced per model from the providers' published lists (`evals/src/metrics.ts`), since
   one run is served by several, in place of PLAN.md's single `LLM_PRICE_IN/OUT_PER_1M`.
+
+### Fixes from the first full run (2026-12-27)
+
+Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
+
+- **`null` is a field left out, on every MCP tool.** The advertised schema says so too, since some
+  providers check arguments against it before the server sees them. A required field still refuses
+  it.
+- **A diet word in `cuisine` is a diet filter.** No restaurant cooks "vegetarian", so as a cuisine it
+  matched nothing.
+- **A question cannot quote a price no tool gave.** Code refuses it and tells the model to search.
+  Prices the user said, and their budget, may be quoted. Invented dish names without a price are
+  only asked against in the prompt.
+- **Code picks the reply language.** English unless the user's messages hold Hindi words or
+  Devanagari.
