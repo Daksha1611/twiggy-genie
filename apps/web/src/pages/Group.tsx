@@ -233,7 +233,21 @@ export function GroupPage() {
                   <span>
                     {item.qty} × {item.name}
                   </span>
-                  <span>{rupees(item.line_total)}</span>
+                  <span className="flex items-center gap-2">
+                    {rupees(item.line_total)}
+                    {/* From here too: a dish no longer safe for you has left your menu. */}
+                    {person.is_you && open && (
+                      <button
+                        type="button"
+                        className="text-xs text-brand-700 underline"
+                        disabled={busy}
+                        aria-label={`Remove ${item.name}`}
+                        onClick={() => void setQty(item.dish_id, 0)}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </span>
                 </p>
               ))
             )}

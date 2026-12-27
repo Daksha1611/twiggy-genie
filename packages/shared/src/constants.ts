@@ -115,6 +115,7 @@ export const ERROR_CODES = [
   'GROUP_NOT_FOUND',
   'GROUP_CLOSED',
   'NOT_GROUP_HOST',
+  'GROUP_ITEM_UNSUITABLE',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

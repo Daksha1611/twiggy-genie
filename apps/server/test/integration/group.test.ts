@@ -152,17 +152,31 @@ describe.skipIf(!TEST_URL)('group orders', () => {
     expect(await orderCount(host)).toBe(before);
   });
 
-  it('checks a person’s profile again at the preview', async () => {
+  it('checks a person’s profile again at the preview, without telling the host why', async () => {
     const careless = await signedIn(world, { ...base, diet: 'nonveg' });
     const { code } = await start();
+    await put(host, code, veg.dish.id).expect(200);
     await put(careless, code, peanut.dish.id).expect(200);
-    await careless.agent
-      .put('/api/profile')
-      .send({ ...base, diet: 'nonveg', allergens: ['peanut'] })
-      .expect(200);
+    const quote = await groupPreview(host, code).expect(200);
 
-    const res = await groupPreview(host, code).expect(400);
-    expect(res.body.error.code).toBe('ALLERGEN_CONFLICT');
+    for (const change of [{ allergens: ['peanut'] }, { diet: 'jain' }]) {
+      await careless.agent
+        .put('/api/profile')
+        .send({ ...base, diet: 'nonveg', ...change })
+        .expect(200);
+      const res = await groupPreview(host, code).expect(400);
+      expect(res.body.error.code).toBe('GROUP_ITEM_UNSUITABLE');
+      expect(res.body.error.details).toEqual({ dish_id: peanut.dish.id });
+      expect(res.body.error.message).not.toMatch(/contains|jain|diet|allerg/i);
+    }
+    // The yes to the earlier preview is refused just as quietly.
+    const placed = await groupPlace(host, code, quote.body.confirmation_id).expect(400);
+    expect(placed.body.error.code).toBe('GROUP_ITEM_UNSUITABLE');
+    expect(await auditKinds(world.db, host.id)).toContain('BLOCKED_ALLERGEN');
+
+    // Whoever chose it can still take it out, and the rest can be ordered.
+    await put(careless, code, peanut.dish.id, 0).expect(200);
+    await groupPreview(host, code).expect(200);
   });
 
   it('asks twice above the host’s budget', async () => {

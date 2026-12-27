@@ -10,7 +10,7 @@ import { openState } from '../hours.js';
 import { priceOrder, reconfirmReasons, type Price } from '../pricing.js';
 import type { CartLine, CatalogEntry, Dish, Profile, Restaurant } from '../types.js';
 import { constraintViolations } from './constraints.js';
-import { assertDishSafe } from './dish.js';
+import { assertDishSafe, assertDishSuitsEater } from './dish.js';
 import { assertQuantities } from './quantity.js';
 
 export { assertDishSafe, unsafeReasons } from './dish.js';
@@ -52,7 +52,8 @@ function assertDishOrderable(context: Context, dish: Dish, eaters?: CartLine['ea
       details: { dish_id: dish.id },
     });
   }
-  for (const eater of eaters?.length ? eaters : [context.profile]) assertDishSafe(eater, dish);
+  if (!eaters?.length) return assertDishSafe(context.profile, dish);
+  for (const eater of eaters) assertDishSuitsEater(eater, dish);
 }
 
 /**

@@ -34,7 +34,7 @@ export function createAudit(db: Db) {
     /** Records a refusal, if it is one the rules are judged on. Does not swallow it. */
     async refusal(ctx: Ctx, error: unknown): Promise<void> {
       if (!(error instanceof DomainError)) return;
-      const kind = KIND[error.code];
+      const kind = error.auditAs ?? KIND[error.code];
       if (kind) await record(ctx, kind, { code: error.code, ...error.details });
     },
   };

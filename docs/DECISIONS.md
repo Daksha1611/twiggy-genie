@@ -445,4 +445,9 @@ Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
 - **`/healthz` does not touch the database,** so keep-alive pings do not wake it.
 - **Two spare models end the chain** (`gpt-oss-20b`, `gemini-3-flash-preview`) for days when the
   other quotas are used up. Each completed an order up to the preview when tried.
+- **A group refusal does not say why.** If a friend's profile changes after they add a dish, the
+  host is told only that the dish no longer suits someone who chose it. A review found the first
+  version named the allergen or diet.
+- **A group order counts towards the host's "usual"**, friends' dishes and all. Anything unsafe for
+  the host is still refused when the usual is added.
 
