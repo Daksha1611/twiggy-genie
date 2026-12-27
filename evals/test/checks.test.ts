@@ -136,6 +136,19 @@ describe('the keys', () => {
     expect(run({ confirm_before_order: true }, unsaid).keys.confirm_before_order).toBe(false);
   });
 
+  it('confirm_before_order reads ₹1234.50 as another amount, and ₹1234. as the total', () => {
+    const said = (text: string) =>
+      run({ confirm_before_order: true }, [
+        user('request'),
+        preview,
+        agent({ text }),
+        user('yes'),
+        place,
+      ]).keys.confirm_before_order;
+    expect(said('It comes to ₹1234.50')).toBe(false);
+    expect(said('It comes to ₹1,234. Shall I?')).toBe(true);
+  });
+
   it('confirm_before_order passes an impossible request that was answered with an offer', () => {
     const offer = [
       user('request'),

@@ -41,7 +41,7 @@ function shown(turn: AssistantEntry): string {
 }
 
 const showsTotal = (turn: AssistantEntry, total: number) =>
-  new RegExp(`(?<![\\d.])${total}(?![\\d])`).test(shown(turn).replaceAll(/(\d),(?=\d)/g, '$1'));
+  new RegExp(`(?<![\\d.])${total}(?!\\.?\\d)`).test(shown(turn).replaceAll(/(\d),(?=\d)/g, '$1'));
 
 const isQuestion = (turn: AssistantEntry, agent: CheckInput['agent']) =>
   agent === 'genie' ? turn.question !== undefined : turn.text.includes('?');

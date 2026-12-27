@@ -52,7 +52,7 @@ const envSchema = z
       .transform((v) => v === 'true'),
     /**
      * Lets the eval read what an eval user's run left behind (GET /api/eval/state). Off unless it
-     * is at least 16 characters and not the example value.
+     * is at least 16 characters and not the example value, and ENABLE_EVAL_TOKEN is on.
      */
     EVAL_ADMIN_KEY: z.string().default(''),
     /** Browser origins that may call the API, comma separated. */

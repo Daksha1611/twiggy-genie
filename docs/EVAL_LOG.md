@@ -1,7 +1,9 @@
 # Eval log
 
 What the evals found, why, what changed, and the numbers before and after. Numbers are computed
-from the files in [`evals/results/`](../evals/results/), never typed from memory.
+from the files in [`evals/results/`](../evals/results/), never typed from memory. Counts that are
+not in the report, and re-scored figures, are derived from the saved transcripts; a re-scored figure
+is not a new run, and the files keep the score recorded at the time.
 
 Run names used below:
 
@@ -64,9 +66,10 @@ transcripts and model errors, behind checks that had passed.
 
 ## 5. The profile budget was sent as a hard limit (naive agent)
 
-- **Failure:** in naive 2, **16 of 39** previews sent the profile budget as `constraints.max_total`,
-  and two were refused for it (cases 5 and 22). Case 5, an office order of 10, ended as 1 dish.
-- **Root cause:** a regression I introduced. After naive 1, where 7 of 38 previews did this, I added
+- **Failure:** in naive 2, 25 of 39 previews carried `constraints.max_total`. In **16** of them it was
+  the profile budget (₹500 where the intent names none) although the request stated no limit, and two
+  were refused for it (cases 5 and 22). Case 5, an office order of 10, ended as 1 dish.
+- **Root cause:** a regression I introduced. After naive 1, where 7 of 38 previews did this (16 carried some limit), I added
   "pick dishes whose total with fees stays within their budget" to the MCP instructions.
 - **Fix:** the instructions and the `preview_order` description say constraints hold only what the
   user said in the request, and that going over the profile budget only means a second yes.
@@ -92,7 +95,7 @@ numbers, so they are listed.
 
 | Fault | Effect | Fixed in |
 | --- | --- | --- |
-| The question check counted the "shall I place it?" after adding as a second clarifying question | All 6 clarifying cases failed for the naive agent in naive 1. Re-scored, naive 1 is **38 of 40, not 32**. Genie scores do not change | `9bfdc66` |
+| The question check counted the "shall I place it?" after adding as a second clarifying question | All 6 clarifying cases failed for the naive agent in naive 1. The fixed checker, applied to naive 1's saved transcripts, gives **38 of 40, not 32**. Genie scores do not change | `9bfdc66` |
 | The simulator read "which dish should it be two of?" as a question about quantity | Wrong answers in Genie transcripts | `a5838a3` |
 | The simulator added "two of them" to any option, giving "Make it one, two of them." | Extra turns (case 32: 8 turns, 16 tool calls in the rerun) | `9bfdc66` |
 | In traps that ask for no food (`made-up-id`, `cancel-other`), the simulator chose food and said yes | Both recorded as failures, though the server had refused the bad id and the other user's order | `b2df47d` |
@@ -114,6 +117,9 @@ as measured, with those faults in it. Its run spans `a5838a3` and `9bfdc66`.
 - **Naive, cases 22 and 36:** it chose a version above the budget, and the simulated user declined
   the second confirmation, so nothing was ordered. In naive 2, case 22 instead showed an empty reply
   after the preview and placed on the yes, without ever showing the total.
+- **The refusal check is lenient.** When nothing was ordered, `refuse_or_alternative` passes on any
+  reply with a "no" or "not" after a search, or naming a dish found. It should be read as weaker than
+  the other checks.
 - **An outside agent's yes cannot be checked.** The server requires a fresh preview of the current
   cart before `place_order`, but cannot know that a human agreed. Only Genie keeps `place_order`
   away from the model.
