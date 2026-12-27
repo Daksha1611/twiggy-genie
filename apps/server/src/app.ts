@@ -7,6 +7,7 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { createLlm } from './agent/llm.js';
+import { createWeather, type Weather } from './bonus/weather.js';
 import { createGenieTokens } from './auth/genieTokens.js';
 import { requireMcpToken, requireSession, requireTrustedOrigin } from './auth/middleware.js';
 import type { Config } from './config.js';
@@ -21,6 +22,7 @@ import { evalRoutes } from './routes/eval.js';
 import { reportRoutes } from './routes/report.js';
 import { profileRoutes } from './routes/profile.js';
 import { streamRoutes } from './routes/stream.js';
+import { suggestionRoutes } from './routes/suggestions.js';
 import { tokenRoutes } from './routes/tokens.js';
 
 /** The built web app: copied beside the server by the Dockerfile, or where Vite leaves it. */
@@ -50,12 +52,14 @@ export function createApp({
   config,
   services = createServices({ db, config }),
   model = createLlm(config),
+  weather = createWeather(),
 }: {
   db: Db;
   config: Config;
   services?: Services;
   /** Genie's model; null turns Genie off. */
   model?: LanguageModel | null;
+  weather?: Weather;
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -98,6 +102,7 @@ export function createApp({
   api.use(commerceRoutes(services, signedIn));
   api.use(reportRoutes(signedIn));
   api.use(streamRoutes(services.bus, signedIn));
+  api.use(suggestionRoutes({ services, weather, signedIn }));
   api.use(chatRoutes({ db, config, model, tokens: genieTokens, signedIn }));
   api.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'There is no such route.'));
   app.use('/api', api);

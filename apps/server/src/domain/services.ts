@@ -33,6 +33,7 @@ export function createServices({
   });
   return {
     bus,
+    clock,
     audit,
     catalog,
     simulator,

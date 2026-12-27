@@ -1,4 +1,4 @@
-import { addChatPart, type ChatHistory, type Usual } from '@twiggy/shared';
+import { addChatPart, type ChatHistory, type SuggestionsView, type Usual } from '@twiggy/shared';
 import { MessageSquarePlus, SendHorizontal, ShoppingBag, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CartPanel, useCart } from '../components/CartPanel';
@@ -14,12 +14,13 @@ interface Greeting {
   usual: (Usual & { label: string }) | null;
 }
 
+/** Shown until the server's own ideas arrive, or if they do not. */
 const SUGGESTIONS = [
   'Something spicy and veg under ₹300',
   'Biryani for two',
   'Something sweet',
   'Lunch in 30 minutes',
-];
+].map((text) => ({ label: text, message: text }));
 
 const isFinal = (error: unknown) =>
   error instanceof ApiError &&
@@ -38,6 +39,7 @@ export function Chat() {
   const [conversationId, setConversationId] = useState('');
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [greeting, setGreeting] = useState<Greeting | null>(null);
+  const [ideas, setIdeas] = useState<SuggestionsView | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +74,7 @@ export function Chat() {
     if (!fresh) return;
     // Without the greeting the chat still works, so a failure here is not shown.
     void api<Greeting>('/chat/greeting').then(setGreeting, () => setGreeting(null));
+    void api<SuggestionsView>('/chat/suggestions').then(setIdeas, () => setIdeas(null));
   }, [fresh, conversationId]);
 
   useEffect(() => {
@@ -165,6 +168,11 @@ export function Chat() {
               title={greeting?.greeting ?? 'Hi, I am Genie. What would you like to eat?'}
             >
               <p>Tell me in English, Hindi or Hinglish. Nothing is ordered without your yes.</p>
+              {ideas?.suggestions.length ? (
+                <p className="mt-3 text-sm font-medium" data-testid="ideas-headline">
+                  {ideas.headline}
+                </p>
+              ) : null}
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 {greeting?.usual && (
                   <Button
@@ -176,15 +184,15 @@ export function Chat() {
                     {greeting.usual.label}
                   </Button>
                 )}
-                {SUGGESTIONS.map((suggestion) => (
+                {(ideas?.suggestions.length ? ideas.suggestions : SUGGESTIONS).map((idea) => (
                   <Button
-                    key={suggestion}
+                    key={idea.label}
                     variant="outline"
                     size="sm"
                     className="rounded-full"
-                    onClick={() => actions.send(suggestion)}
+                    onClick={() => actions.send(idea.message)}
                   >
-                    {suggestion}
+                    {idea.label}
                   </Button>
                 ))}
               </div>
