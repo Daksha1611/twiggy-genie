@@ -47,6 +47,7 @@ import {
   inventedPrice,
   MAX_NAMES,
   MAX_PRICES,
+  asksWhichDish,
   namesIn,
   pricesIn,
 } from './wording.js';
@@ -399,6 +400,13 @@ function toolsFor(
         return {
           error:
             'You already asked about this request. Do not ask again, in words either: take the best match for the answer, add it and call preview_order.',
+        };
+      }
+      // Dishes to choose from have to exist, so with none seen yet the search comes first.
+      if (turn.names.size === 0 && asksWhichDish(question)) {
+        return {
+          error:
+            'You have seen no dishes yet. Call search_restaurants first and offer dishes from its results.',
         };
       }
       // A question may quote the user's own limits, but not the price of a dish no tool gave.

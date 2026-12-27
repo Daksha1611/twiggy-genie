@@ -23,6 +23,11 @@ export function namesIn(value: unknown, into = new Set<string>()): Set<string> {
   return into;
 }
 
+/** "Which dish would you like two of?", which only a list of real dishes can answer. */
+export function asksWhichDish(question: string): boolean {
+  return /\b(which|what)\b[^.?!]{0,30}\b(dish|dishes|item)\b/i.test(question);
+}
+
 /** Kept for a chat, as names are. */
 export const MAX_PRICES = 300;
 

@@ -414,6 +414,27 @@ describe.skipIf(!TEST_URL)('Genie', () => {
     });
   });
 
+  describe('a question about which dish', () => {
+    const ask = (option: string): Step => ({
+      calls: [['ask_user', { question: 'Which dish?', options: [option, 'Neither'] }]],
+    });
+
+    it('waits until a search has shown some', async () => {
+      const { dish } = cheap();
+      const model = scripted(ask('Moon Cheese Tikka'), {
+        calls: [['search_restaurants', { query: dish.nameSafe }]],
+      });
+      model.then_(ask(dish.nameSafe));
+      const { say, events } = await chat(model);
+
+      const turn = await say('make it two');
+
+      expect(events.filter((e) => e.type === 'question')).toHaveLength(1);
+      expect(turn.text).not.toContain('Moon Cheese');
+      expect(model.saw()).toContain('You have seen no dishes yet');
+    });
+  });
+
   describe('a question that quotes a price', () => {
     const ask = (option: string): Step => ({
       calls: [['ask_user', { question: 'Which?', options: [option, 'Neither'] }]],
