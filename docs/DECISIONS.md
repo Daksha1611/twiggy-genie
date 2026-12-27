@@ -406,3 +406,11 @@ Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
   503 or was out of quota in the first runs. It is one more free daily quota to fall back on.
 - **The MCP instructions ask a client to prefer a total within the user's budget,** so that an outside
   agent does not pick a dearer version and then need a second yes.
+- **The budget is not a preview limit.** The first wording of the line above led the naive agent to
+  send the profile budget as `constraints.max_total`, which refuses what a second yes would allow.
+  The instructions and the `preview_order` description now say constraints are only what the user
+  said.
+- **Genie searches before asking which dish.** With no dish seen in the chat, code refuses a "which
+  dish?" question. After any search the prompt alone asks for real names.
+- **The report shows the latest whole run;** without one, the run covering the most cases, so
+  rechecking a few cases does not push a larger run out.
