@@ -16,9 +16,11 @@ RUN pnpm --filter @twiggy/server deploy --legacy --prod /out
 RUN cp -r apps/web/dist /out/public
 # The Evals page shows the report, once one has been written.
 COPY evals/results /out/evals/results
+COPY data /out/data
 
 FROM node:22-alpine
-ENV NODE_ENV=production PORT=3000
+# The server applies migrations and seeds an empty database as it starts.
+ENV NODE_ENV=production PORT=3000 AUTO_SETUP_DB=true DATA_DIR=/app/data/twiggy_genie_v1
 WORKDIR /app
 COPY --from=build /out ./
 USER node

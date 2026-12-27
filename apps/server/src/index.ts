@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
+import { prepareDatabase } from './db/setup.js';
 import { createServices } from './domain/services.js';
 import { loadDotEnv } from './env.js';
 
@@ -13,6 +14,12 @@ if (config.CLOCK_OVERRIDE_IST) {
 }
 
 const { db, close } = createDb(config.DATABASE_URL);
+// Before listening, so no request meets a database without its tables. A failure ends the
+// process, and the host starts it again.
+if (config.AUTO_SETUP_DB) {
+  const { seeded } = await prepareDatabase(db, process.env.DATA_DIR || undefined);
+  console.log(seeded ? 'Database migrated and seeded' : 'Database up to date');
+}
 const services = createServices({ db, config });
 const server = createApp({ db, config, services }).listen(config.PORT, (error) => {
   if (error) throw error;

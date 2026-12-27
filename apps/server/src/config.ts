@@ -45,6 +45,11 @@ const envSchema = z
     JWT_SECRET: z.string().min(32),
     /** Mixed into the stored hash of every MCP token. Changing it revokes them all. */
     TOKEN_PEPPER: z.string().min(16),
+    /** Apply migrations at start, and load the dataset into an empty database. */
+    AUTO_SETUP_DB: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     /** Turns on POST /api/eval/token. */
     ENABLE_EVAL_TOKEN: z
       .enum(['true', 'false'])
