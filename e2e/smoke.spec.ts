@@ -72,6 +72,37 @@ test('sign up, say what you want, confirm, and watch the order', async ({ page }
   expect(problems).toEqual([]);
 });
 
+test('order by voice, start to finish', async ({ page }) => {
+  // A stand-in for the browser's recogniser, which needs a real microphone: each start "hears"
+  // the next line.
+  await page.addInitScript(() => {
+    const heard = ['something spicy and veg', 'yes'];
+    class Recognition {
+      onresult: ((event: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        const transcript = heard.shift();
+        setTimeout(() => {
+          if (transcript) this.onresult?.({ results: [[{ transcript }]] });
+          this.onend?.();
+        }, 50);
+      }
+      abort() {}
+    }
+    Object.assign(window, { SpeechRecognition: Recognition });
+  });
+  await onboard(page);
+  const chips = page.getByTestId('ideas-headline');
+  await expect(chips).toContainText('Ideas for');
+
+  await page.getByRole('button', { name: 'Speak' }).click();
+  await expect(page.getByTestId('preview-card')).toBeVisible();
+  await expect(page.locator('button[aria-label="Send"] .animate-spin')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Speak' }).click();
+  await expect(page.getByTestId('order-tracker')).toBeVisible();
+});
+
 test('a change made over MCP appears in the open cart', async ({ page, request, isMobile }) => {
   await onboard(page);
   await page.getByRole('link', { name: 'Connect' }).click();

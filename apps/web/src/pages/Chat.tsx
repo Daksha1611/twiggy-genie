@@ -1,5 +1,14 @@
 import { addChatPart, type ChatHistory, type SuggestionsView, type Usual } from '@twiggy/shared';
-import { MessageSquarePlus, SendHorizontal, ShoppingBag, Sparkles, X } from 'lucide-react';
+import {
+  MessageSquarePlus,
+  Mic,
+  SendHorizontal,
+  ShoppingBag,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CartPanel, useCart } from '../components/CartPanel';
 import { MessageView, type Actions, type Message } from '../components/chat/MessageView';
@@ -8,6 +17,7 @@ import { api, ApiError, messageOf, request } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { readStream } from '../lib/chatStream';
 import { rupees } from '../lib/format';
+import { canSpeak, speak, spoken, useListening, type VoiceLang } from '../lib/voice';
 
 interface Greeting {
   greeting: string;
@@ -46,6 +56,10 @@ export function Chat() {
   const [cartOpen, setCartOpen] = useState(false);
   /** A message whose button the server has refused for good. */
   const [refused, setRefused] = useState<string | null>(null);
+  const [lang, setLang] = useState<VoiceLang>('en-IN');
+  const [readAloud, setReadAloud] = useState(
+    () => localStorage.getItem('twiggy.readAloud') === 'on',
+  );
   const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const cart = useCart();
@@ -145,6 +159,29 @@ export function Chat() {
     actions.send(message);
   }
 
+  const voice = useListening(
+    // What was said is sent as it is, so a spoken "yes" is read like a typed one.
+    (heard) => actions.send(heard),
+    (problem) => setError(problem),
+  );
+
+  // Reads a reply out once it has finished arriving.
+  const wasSending = useRef(false);
+  useEffect(() => {
+    const reply = messages?.at(-1);
+    if (wasSending.current && !sending && readAloud && reply?.role === 'assistant') {
+      speak(spoken(reply.parts), lang);
+    }
+    wasSending.current = sending;
+  }, [sending, messages, readAloud, lang]);
+
+  function toggleReadAloud() {
+    const on = !readAloud;
+    setReadAloud(on);
+    localStorage.setItem('twiggy.readAloud', on ? 'on' : 'off');
+    if (!on) globalThis.speechSynthesis?.cancel();
+  }
+
   function startOver() {
     const id = newId();
     localStorage.setItem(storageKey, id);
@@ -229,6 +266,32 @@ export function Chat() {
               <span>{rupees(cart.cart!.total)}</span>
             </Button>
           )}
+          {(voice.supported || canSpeak()) && (
+            <div className="flex items-center justify-end gap-1 text-xs">
+              {voice.supported && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Voice language: ${lang === 'en-IN' ? 'English' : 'Hindi'}`}
+                  onClick={() => setLang(lang === 'en-IN' ? 'hi-IN' : 'en-IN')}
+                >
+                  {lang === 'en-IN' ? 'English' : 'हिन्दी'}
+                </Button>
+              )}
+              {canSpeak() && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={readAloud}
+                  aria-label="Read replies aloud"
+                  title="Read replies aloud"
+                  onClick={toggleReadAloud}
+                >
+                  {readAloud ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+                </Button>
+              )}
+            </div>
+          )}
           <form onSubmit={submit} className="flex gap-2">
             <Button
               variant="ghost"
@@ -241,6 +304,20 @@ export function Chat() {
             >
               <MessageSquarePlus className="size-5" />
             </Button>
+            {voice.supported && (
+              <Button
+                variant={voice.listening ? 'primary' : 'ghost'}
+                size="icon"
+                className="size-11 shrink-0"
+                aria-pressed={voice.listening}
+                aria-label={voice.listening ? 'Stop listening' : 'Speak'}
+                title={voice.listening ? 'Stop listening' : 'Speak'}
+                disabled={sending || messages === null}
+                onClick={() => (voice.listening ? voice.stop() : voice.start(lang))}
+              >
+                <Mic className="size-5" />
+              </Button>
+            )}
             <input
               ref={inputRef}
               className={inputClass}
