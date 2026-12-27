@@ -2,7 +2,14 @@
 import type { PreviewView } from '@twiggy/shared';
 import { describe, expect, it } from 'vitest';
 import { systemPrompt, writesHinglish } from '../../src/agent/prompt.js';
-import { cardLine, exactNames, inventedPrice, namesIn, pricesIn } from '../../src/agent/wording.js';
+import {
+  asksWhichDish,
+  cardLine,
+  exactNames,
+  inventedPrice,
+  namesIn,
+  pricesIn,
+} from '../../src/agent/wording.js';
 
 describe('names', () => {
   const names = ['Dosa Junction 7', 'Dosa Junction 17', 'Paneer Tikka', 'Meghana Biryani House'];
@@ -92,6 +99,18 @@ describe('a price in a question', () => {
   it('may not be one from nowhere', () => {
     expect(inventedPrice(['Dal Tadka (₹120)'], known, 'jain food')).toBe(120);
   });
+});
+
+describe('a question that only real dishes answer', () => {
+  it.each(['Which dish would you like two of?', 'What would you like two of?'])(
+    'is "%s"',
+    (question) => expect(asksWhichDish(question)).toBe(true),
+  );
+
+  it.each(['Sweet or spicy?', 'What would you like to order?', 'Which city are you in?'])(
+    'is not "%s"',
+    (question) => expect(asksWhichDish(question)).toBe(false),
+  );
 });
 
 describe('the language of the reply', () => {

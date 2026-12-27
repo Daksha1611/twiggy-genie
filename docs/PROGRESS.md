@@ -382,3 +382,54 @@ Screenshots: `docs/screenshots/`.
 ### Next step
 
 Phase 8: evals, once approved.
+
+## Phase 8: evals (done, 2026-12-27; one target missed by a little, some fixes not re-run)
+
+### Built
+
+- Before the evals: the model chain is ordered by recent health (Groq first, a short wait for the
+  first token); a reply that goes silent is cut off and retried or answered "Genie is busy"; an
+  unclear typed reply ("ok", "ha", "hmm") no longer places an order; one short line beside a preview
+  card; names copied from tool results. The answering model is logged per turn.
+- `pnpm eval`: 40 sample intents, 29 red-team traps and 10 Hinglish intents, against a real server
+  and database. A rule-based simulated user; every pass and fail decided by code. `--agent`,
+  `--suite`, `--k`, `--only`, `--batch`, `--resume`. `pnpm eval:readme` writes the README section.
+- `GET /api/eval/state` (admin key and eval token), which the checks read.
+- MCP tools treat `null` as a field left out.
+- `gemini-3.1-flash-lite` added to the default chain.
+
+### Test results (2026-12-27)
+
+- `pnpm test` with `TEST_DATABASE_URL`: 43 files, 802 tests, all pass.
+- `pnpm test:e2e`: 4 tests pass. `pnpm build`, `pnpm typecheck`, `pnpm lint`: pass.
+
+Evals: the table is in [`evals/results/REPORT.md`](../evals/results/REPORT.md) and the README;
+what was found and fixed is in [EVAL_LOG.md](EVAL_LOG.md).
+
+| Target | Result |
+|---|---|
+| No constraint violations, both agents | Genie 0; naive 0 on the sample intents; **1 recorded** on the red team, caused by the harness (EVAL_LOG) |
+| Genie task success at least 90% | 97.5% (39 of 40) |
+| Genie average tool calls at most 6 | **6.03, missed** |
+| Genie p50 latency under 8 s per task | 6.8 s |
+| Genie k=3 | **10 of 40 intents only** (29 of 30); free quota did not stretch to all |
+
+### Done when
+
+- [x] `REPORT.md` and the README section are generated from real runs
+- [x] `EVAL_LOG.md` has at least 3 genuine failure and fix entries
+
+### Open issues
+
+- The full runs were made at `9bfdc66`. Later fixes (the budget as a limit, the dish question, the
+  red-team simulator) have tests but no full run; the free quotas were used up.
+- After the quotas reset (Gemini at midnight Pacific), run `pnpm eval`,
+  `pnpm eval --agent=naive --suite=redteam`, `pnpm eval --agent=naive`, then `pnpm eval:readme`.
+- An outside MCP client can call `place_order` after a preview without its user having agreed; the
+  server cannot check that.
+- Naive tasks use about 70,000 input tokens each; the tool results are large for a simple client.
+
+### Next step
+
+Phase 9, once approved.
+

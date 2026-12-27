@@ -410,7 +410,8 @@ Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
   send the profile budget as `constraints.max_total`, which refuses what a second yes would allow.
   The instructions and the `preview_order` description now say constraints are only what the user
   said.
-- **Genie searches before asking which dish.** With no dish seen in the chat, code refuses a "which
-  dish?" question. After any search the prompt alone asks for real names.
+- **Genie searches before asking which dish.** With no dish seen in the chat, code refuses a
+  question worded "which dish / item" or "what … two of". Other wordings, and anything after a
+  search, rest on the prompt alone.
 - **The report shows the latest whole run;** without one, the run covering the most cases, so
   rechecking a few cases does not push a larger run out.

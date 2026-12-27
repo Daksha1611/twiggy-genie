@@ -71,7 +71,7 @@ function summary(runs: RunFile[], all: Metrics[]): string {
         label(run),
         `${percent(m.passed, m.attempts)} (${m.passed}/${m.attempts})`,
         String(m.violations),
-        m.toolCalls.toFixed(1),
+        m.toolCalls.toFixed(2),
         `${seconds(m.p50)} / ${seconds(m.p95)}`,
         `${thousands(m.input)} / ${thousands(m.output)}`,
         `₹0 / ${rupees(m.costInr)}`,
