@@ -453,4 +453,7 @@ Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
 - **Hosted in Virginia, not Singapore.** The Neon account is managed through Vercel and its existing
   project is in US East. One request makes several database round trips, so the app sits beside the
   database and users in India pay the distance once.
+- **Three proxies are trusted on Render** (`TRUST_PROXY_HOPS=3`). With one, the rate-limit key was
+  a proxy's address and changed between requests; with three it stayed the same for one caller and
+  forwarded headers could not change it.
 

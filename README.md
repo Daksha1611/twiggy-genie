@@ -8,12 +8,24 @@ of them**, not asked of a model in a prompt. It runs entirely on free tiers: ₹
 | | |
 |---|---|
 | Live app | <https://twiggy-genie-jctx.onrender.com> |
-| Demo video | _added once recorded_ |
 | MCP endpoint | `https://twiggy-genie-jctx.onrender.com/mcp` (Streamable HTTP, Bearer token) |
 | Design | [ARCHITECTURE.md](ARCHITECTURE.md) |
 
 The host is a free instance that sleeps when idle: a first request after a quiet spell can take
 about a minute.
+
+## Test logins
+
+For the live app. These are public demo accounts, shared by everyone who tries them.
+
+| Email | Password | Profile |
+|---|---|---|
+| `demo-veg@example.com` | `TwiggyDemo-Veg-2026` | Vegetarian, peanut allergy, Bengaluru, ₹500. Has past orders, so "your usual" shows |
+| `demo-nonveg@example.com` | `TwiggyDemo-Nonveg-2026` | Non-vegetarian, no allergies, Bengaluru, ₹1,500 |
+| `demo-jain@example.com` | `TwiggyDemo-Jain-2026` | Jain, dairy allergy, Mumbai, ₹800 |
+
+To try a group order, sign in as the first in one window and the second in a private window.
+Restaurants keep IST opening hours, mostly 10:00 to 23:00.
 
 ## Get a test token
 
@@ -26,6 +38,53 @@ curl -X POST "$BASE/api/eval/token" -H 'content-type: application/json' \
 
 `diet` is `veg`, `nonveg`, `jain` or `eggetarian`; `city` is Bengaluru, Delhi, Hyderabad, Mumbai or
 Pune. Each call makes a new test user with that profile. It needs `ENABLE_EVAL_TOKEN=true`.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Sign up, profile (diet, allergies, budget, address) | Done |
+| Search, menus, cart, order, live tracking, cancel | Done; deliveries are simulated |
+| `POST /api/eval/token` | Done, checked on the live site for all four diets |
+| Remote MCP server with the eight required tools and five more | Done; checked with MCP Inspector's CLI |
+| Guardrails enforced in the server | Done, covered by tests and a red-team eval |
+| Chat agent with tool trace and "your usual" | Done; limited by free model quotas |
+| Evals | Done; **not rerun after the last prompt fixes** |
+| Hinglish | Done |
+| Time and weather ideas | Done |
+| Group orders | Done in the web app; **no MCP tools for groups** (optional) |
+| Voice | Done; **tested in a browser test with a stand-in for speech recognition** |
+| Claude Desktop and Cursor setup | **Untested**, written from their docs |
+
+## AI usage log
+
+**Building it.** An AI coding assistant, working in the terminal, wrote most of the code, tests and
+documentation, phase by phase from a written plan. I directed it, made the calls recorded as the
+owner's in [docs/DECISIONS.md](docs/DECISIONS.md), created the accounts and API keys, and deployed.
+
+| When | What it did |
+|---|---|
+| 21 December | Data, schema and rules; auth; search and orders; MCP server; chat agent; web app (phases 0 to 7) |
+| 27 December | Evals and fixes; bonus features; deployment and docs (phases 8 to 10) |
+
+**How its work was checked.** Unit, database and browser tests; CI on every push; evals where code,
+not a model, decides pass or fail; and a second AI pass reviewing the group-order safety code.
+
+**Where it got things wrong, and how that showed up.**
+
+| Mistake | Found by | Fix |
+|---|---|---|
+| Tool inputs refused `null` for optional fields | Reading eval model errors | Accept it on every tool |
+| The agent offered prices no tool had returned | Eval transcripts | Code refuses such a question |
+| A tool hint made agents treat the budget as a hard limit | Eval: an office order became one dish | Reworded |
+| A group error told the host a friend's allergy | AI review | The reason is no longer sent |
+| The simulator polled often enough to use up the free database hours | Deployment planning | Idle when no order is in progress |
+| Rate limits counted proxies, not callers | Testing the live site | Trust the right number of proxies |
+
+More in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
+
+**AI in the product.** Genie runs on free Gemini and Groq models. No model is called by the REST or
+MCP routes, and none decides a safety rule.
 
 ## Run it locally
 
