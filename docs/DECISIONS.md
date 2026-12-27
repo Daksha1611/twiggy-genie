@@ -450,4 +450,7 @@ Numbers and causes are in [EVAL_LOG.md](EVAL_LOG.md).
   version named the allergen or diet.
 - **A group order counts towards the host's "usual"**, friends' dishes and all. Anything unsafe for
   the host is still refused when the usual is added.
+- **Hosted in Virginia, not Singapore.** The Neon account is managed through Vercel and its existing
+  project is in US East. One request makes several database round trips, so the app sits beside the
+  database and users in India pay the distance once.
 
