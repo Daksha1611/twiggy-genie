@@ -2,7 +2,7 @@
  * What Genie remembers of a chat. The server keeps it (see `chatStore.ts`), so a browser cannot
  * write itself a history or a pending confirmation.
  */
-import type { OrderConstraints } from '@twiggy/shared';
+import type { GenieData, OrderConstraints } from '@twiggy/shared';
 import type { ModelMessage } from 'ai';
 
 /** Something waiting for the human's yes. */
@@ -13,8 +13,12 @@ export type Pending =
       total: number;
       /** ISO time. */
       expiresAt: string;
+      /** The card that showed it, to show again if the answer is unclear. */
+      card?:
+        | { type: 'preview'; data: GenieData['preview'] }
+        | { type: 'reconfirm'; data: GenieData['reconfirm'] };
     }
-  | { kind: 'cancel'; orderId: string };
+  | { kind: 'cancel'; orderId: string; card?: { type: 'cancel'; data: GenieData['cancel'] } };
 
 export interface Conversation {
   /** Past turns, oldest first. Kept whole, so a tool call is never parted from its result. */
@@ -30,6 +34,8 @@ export interface Conversation {
   lastDishId?: string;
   /** The limits of the last preview, kept for the next one once the words are trimmed away. */
   constraints?: OrderConstraints;
+  /** Restaurant and dish names the tools have given, so that replies spell them as they are. */
+  names?: string[];
 }
 
 export const MAX_TURNS = 8;

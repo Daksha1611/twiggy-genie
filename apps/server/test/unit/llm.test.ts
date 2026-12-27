@@ -16,6 +16,7 @@ import {
   promptFor,
   providerOptionsFor,
   retryAfterMs,
+  StalledError,
 } from '../../src/agent/llm.js';
 import { testConfig } from '../helpers/config.js';
 
@@ -411,7 +412,7 @@ describe('the configured providers', () => {
     expect(
       createLlm(testConfig({ GOOGLE_GENERATIVE_AI_API_KEY: 'x', GROQ_API_KEY: 'y' }))?.modelId,
     ).toBe(
-      'gemini-3.8-flash then gemini-3.5-flash-lite then openai/gpt-oss-120b then qwen/qwen3.8-27b',
+      'openai/gpt-oss-120b then qwen/qwen3.8-27b then gemini-3.5-flash-lite then gemini-3.8-flash',
     );
   });
 
@@ -434,5 +435,108 @@ describe('the configured providers', () => {
     expect(providerOptionsFor('groq', 'qwen/qwen3.8-27b')).toEqual({
       groq: { reasoningEffort: 'none' },
     });
+  });
+});
+
+describe('the order by recent health', () => {
+  /** Answers after `ms` of the test clock, or fails. */
+  function world2() {
+    let time = 1_000_000;
+    const logs: string[] = [];
+    const timed = (name: string, ms: number[]) => {
+      let n = 0;
+      return new MockLanguageModelV4({
+        modelId: name,
+        doGenerate: async () => {
+          time += ms[n++] ?? 0;
+          return answer(name);
+        },
+      });
+    };
+    return {
+      logs,
+      timed,
+      wait: (ms: number) => (time += ms),
+      chain: (...models: MockLanguageModelV4[]) =>
+        createFallbackModel(
+          models.map((model) => ({ name: model.modelId, model, rpm: 100 })),
+          { now: () => time, log: (line) => logs.push(line) },
+        ),
+    };
+  }
+
+  it('sends a slow model to the back until its cooldown is over', async () => {
+    const w = world2();
+    const model = w.chain(w.timed('first', [4_500]), w.timed('second', []));
+
+    expect(await ask(model)).toBe('first');
+    expect(await ask(model)).toBe('second');
+    w.wait(61_000);
+    expect(await ask(model)).toBe('first');
+    expect(w.logs).toEqual(['LLM first was slow: 4500 ms']);
+  });
+
+  it('keeps a quick model where it is', async () => {
+    const w = world2();
+    const model = w.chain(w.timed('first', [3_900]), w.timed('second', []));
+
+    await ask(model);
+    expect(await ask(model)).toBe('first');
+  });
+
+  it('asks the one whose cooldown ends first when none is well', async () => {
+    const w = world2();
+    const model = w.chain(w.timed('first', [0, 5_000]), w.timed('second', [5_000]));
+    const failing = w.chain(
+      provider('a', [apiError(503), apiError(503)]),
+      provider('b', [apiError(503)]),
+    );
+    await expect(ask(failing)).rejects.toThrow(BUSY_MESSAGE);
+
+    await ask(model); // first, quick
+    await ask(model); // first again, now slow
+    await ask(model); // second, slow too
+    w.wait(1_000);
+    // Both are cooling; "first" has waited longer.
+    expect(await ask(model)).toBe('first');
+  });
+});
+
+describe('a reply that goes silent half-way', () => {
+  /** Says a few words and then nothing, for ever. */
+  const silentAfter = (name: string) =>
+    new MockLanguageModelV4({
+      modelId: name,
+      doStream: async () => ({
+        stream: new ReadableStream<LanguageModelV4StreamPart>({
+          start(controller) {
+            controller.enqueue({ type: 'text-start', id: 't' });
+            controller.enqueue({ type: 'text-delta', id: 't', delta: 'Here is' });
+          },
+        }),
+      }),
+    });
+
+  it('is dropped, and that model goes to the back', async () => {
+    const hung = silentAfter('first');
+    const next = new MockLanguageModelV4({
+      modelId: 'second',
+      doStream: async () => ({ stream: simulateReadableStream({ chunks: [] }) }),
+    });
+    const logs: string[] = [];
+    const model = createFallbackModel(
+      [hung, next].map((m) => ({ name: m.modelId, model: m, rpm: 10 })),
+      { stallMs: 30, log: (line) => logs.push(line) },
+    );
+    const read = async () => {
+      const { stream } = await model.doStream({ prompt: [] });
+      for await (const part of stream) void part;
+    };
+
+    await expect(read()).rejects.toBeInstanceOf(StalledError);
+    expect(hung.doStreamCalls[0]!.abortSignal?.aborted).toBe(true);
+    await read();
+    expect(next.doStreamCalls).toHaveLength(1);
+    expect(logs).toEqual(['LLM first broke off: StalledError']);
   });
 });

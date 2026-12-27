@@ -33,14 +33,15 @@ import {
 } from 'ai';
 import { z } from 'zod';
 import { compactCart, forModel, summarize } from './compact.js';
-import { confirmIntent } from './confirmIntent.js';
+import { readReply } from './confirmIntent.js';
 import { remember, type Conversation, type Pending } from './conversations.js';
-import { BUSY_MESSAGE, GenieBusyError } from './llm.js';
+import { BUSY_MESSAGE, GenieBusyError, StalledError } from './llm.js';
 import { GENIE_TOOLS, withoutBlanks, type McpResult, type McpSession } from './mcpBridge.js';
 import { systemPrompt } from './prompt.js';
 import { baseName, fits, milderChoices } from './swap.js';
 import { GENIE_DESCRIPTIONS, slimSchema } from './toolShapes.js';
 import { usualSummary } from './usual.js';
+import { cardLine, exactNames, MAX_NAMES, namesIn } from './wording.js';
 
 export const MAX_STEPS = 8;
 const MAX_OUTPUT_TOKENS = 700;
@@ -190,6 +191,7 @@ export async function reportAction(
         confirmationId: data.confirmation_id,
         total: data.total,
         expiresAt: data.expires_at,
+        card: { type: 'reconfirm', data },
       };
       out.data('reconfirm', data);
       const why = data.reasons
@@ -232,7 +234,32 @@ interface TurnState {
   cartRestaurant?: string;
   /** The cart was changed and has something in it that no preview has been asked for. */
   unshown?: boolean;
+  /** Food has been looked up or the cart touched, so a card may follow and words wait for it. */
+  holding?: boolean;
+  /** Restaurant and dish names seen, for spelling them as they are. */
+  names: Set<string>;
 }
+
+/** After one of these a preview card may follow, so the model's words are held until it is known. */
+const FOOD: readonly ToolName[] = [
+  'search_restaurants',
+  'get_menu',
+  'add_to_cart',
+  'update_cart_item',
+  'remove_from_cart',
+  'clear_cart',
+  'view_cart',
+  'preview_order',
+];
+
+/** A preview waiting for a yes. */
+const pendingFor = (preview: PreviewView): Pending => ({
+  kind: 'order',
+  confirmationId: preview.confirmation_id,
+  total: preview.total,
+  expiresAt: preview.expires_at,
+  card: { type: 'preview', data: preview },
+});
 
 /** Changing these after asking would pre-empt the answer. */
 const CHANGES: readonly ToolName[] = [
@@ -288,7 +315,9 @@ function toolsFor(
     if (turn.question && CHANGES.includes(name)) return waiting();
     let args = withoutBlanks(input);
     if (name === 'preview_order') args = withoutBudgetLimit(args, user.budget, user.said);
+    if (FOOD.includes(name)) turn.holding = true;
     const result = await traced(mcp, out, name, args, id);
+    if (result.ok) namesIn(result.data, turn.names);
     if (!result.ok || (name === 'search_restaurants' && result.data.match !== 'exact')) {
       turn.blocked = true;
     }
@@ -309,12 +338,7 @@ function toolsFor(
       const preview = result.data as unknown as PreviewView;
       conversation.constraints = args.constraints as OrderConstraints | undefined;
       turn.preview = preview;
-      turn.pending = {
-        kind: 'order',
-        confirmationId: preview.confirmation_id,
-        total: preview.total,
-        expiresAt: preview.expires_at,
-      };
+      turn.pending = pendingFor(preview);
       out.data('preview', preview);
     }
     return result;
@@ -340,7 +364,11 @@ function toolsFor(
     out.tool({ id, name, args, status: 'done', duration_ms: 0, summary });
 
   function ask(question: string, options: string[], id: string) {
-    turn.question = { question: question.slice(0, 300), options: options.slice(0, 4) };
+    const spelt = (text: string) => exactNames(text, turn.names);
+    turn.question = {
+      question: spelt(question).slice(0, 300),
+      options: options.slice(0, 4).map(spelt),
+    };
     turn.pending = undefined;
     out.result.asked = true;
     out.data('question', turn.question);
@@ -491,13 +519,18 @@ function toolsFor(
         local(toolCallId, 'request_cancel', args, `cannot cancel: ${order.status}`);
         return { error: `The order is ${order.status} and can no longer be cancelled.` };
       }
-      turn.pending = { kind: 'cancel', orderId: order.order_id };
-      turn.preview = undefined;
-      out.data('cancel', {
+      const card = {
         order_id: order.order_id,
         total: order.total,
         cancellable_until: order.cancellable_until,
-      });
+      };
+      turn.pending = {
+        kind: 'cancel',
+        orderId: order.order_id,
+        card: { type: 'cancel', data: card },
+      };
+      turn.preview = undefined;
+      out.data('cancel', card);
       local(toolCallId, 'request_cancel', args, `waiting for a yes to cancel ${order.order_id}`);
       return { next: 'Ask the user to reply "yes" to cancel, or tap the button.' };
     },
@@ -512,10 +545,6 @@ function toolsFor(
     },
   };
 }
-
-const previewLine = (preview: PreviewView) =>
-  `${preview.items.map((i) => `${i.name} ×${i.qty}`).join(', ')} from ${preview.restaurant.name}: ₹${preview.total}, about ${preview.eta_min} min. Reply "yes" or tap Yes to place it.` +
-  (preview.requires_reconfirm ? ' I will ask you to confirm twice.' : '');
 
 /** A call the server made itself, written as if the model had, so names stay in tool results. */
 function asToolResult(name: ToolName, value: Record<string, unknown>): ModelMessage[] {
@@ -556,6 +585,16 @@ function withoutReasoning(messages: ModelMessage[]): ModelMessage[] {
       (part) => part.type !== 'reasoning' && part.type !== 'reasoning-file',
     ) as AssistantModelMessage['content'];
     return { ...message, content };
+  });
+}
+
+/** A turn's tool calls and results, without the model's words. */
+function withoutText(messages: ModelMessage[]): ModelMessage[] {
+  return messages.flatMap((message): ModelMessage[] => {
+    if (message.role !== 'assistant') return [message];
+    if (typeof message.content === 'string') return [];
+    const content = message.content.filter((part) => part.type !== 'text');
+    return content.length > 0 ? [{ ...message, content }] : [];
   });
 }
 
@@ -602,10 +641,36 @@ async function knownState(mcp: McpSession, conversation: Conversation) {
     ...(limits && Object.keys(limits).length > 0 ? { limits_stated: limits } : {}),
   };
   return {
+    state,
     messages: asToolResult('view_cart', state),
     cartEmpty: (cart?.items.length ?? 0) === 0,
     cartRestaurant: cart?.restaurant?.id,
   };
+}
+
+/**
+ * The answer to "shall I place it?" was a grunt. Nothing is done; the card is shown again, as only
+ * the newest one's buttons work, and the yes is still waited for.
+ */
+function askAgain(
+  conversation: Conversation,
+  armed: Pending,
+  said: string,
+  emit: Emit,
+): TurnResult {
+  const out = recorder(emit);
+  if (armed.card) out.data(armed.card.type, armed.card.data);
+  out.say(
+    armed.kind === 'order'
+      ? `Place this ₹${armed.total} order? Tap Yes or type yes.`
+      : `Cancel order ${armed.orderId}? Tap the button or type yes.`,
+  );
+  conversation.pending = armed;
+  remember(conversation, [
+    { role: 'user', content: said },
+    { role: 'assistant', content: out.result.text },
+  ]);
+  return out.result;
 }
 
 export interface TurnInput {
@@ -630,7 +695,11 @@ export async function runGenie({
   const armed = conversation.pending;
   conversation.pending = undefined;
   const expired = armed?.kind === 'order' && Date.parse(armed.expiresAt) <= Date.now();
-  if (armed && !expired && confirmIntent(message, armed.kind)) {
+  const reply = armed && !expired ? readReply(message, armed.kind) : 'other';
+  if (armed && reply === 'unsure') {
+    return askAgain(conversation, armed, message, emit);
+  }
+  if (armed && reply === 'yes') {
     const tools: GenieData['tool'][] = [];
     const keep: Emit = (event) => {
       if (event.type === 'tool' && event.data.status !== 'running') tools.push(event.data);
@@ -658,7 +727,9 @@ export async function runGenie({
     return out.result;
   }
 
-  const turn: TurnState = { answering: false };
+  const turn: TurnState = { answering: false, names: new Set(conversation.names) };
+  /** The model's words, kept back while a card may follow. */
+  let held = '';
   let failure: unknown;
   let responses: ModelMessage[] = [];
   let showCart: (() => Promise<McpResult>) | undefined;
@@ -666,6 +737,7 @@ export async function runGenie({
     const known = await knownState(mcp, conversation);
     turn.answering = conversation.asked === true && known.cartEmpty;
     turn.cartRestaurant = known.cartRestaurant;
+    namesIn(known.state, turn.names);
     const toolbox = toolsFor(mcp, conversation, turn, out, {
       budget: (profile.data as unknown as ProfileOutput).budget,
       said: [...conversation.turns.flat(), user]
@@ -692,15 +764,29 @@ export async function runGenie({
         onError: () => {},
       });
       let newStep = true;
+      // A sentence is sent when it is whole, so that a name in it can be spelt right first.
+      let sentence = '';
+      const send = (text: string) => out.say(exactNames(text, turn.names));
+      held = '';
       for await (const part of stream.stream) {
         if (part.type === 'start-step') newStep = true;
         else if (part.type === 'finish-step') {
           const answeredBy = part.providerMetadata?.twiggy?.model;
           if (typeof answeredBy === 'string') out.result.models.push(answeredBy);
+          if (sentence) send(sentence);
+          sentence = '';
         } else if (part.type === 'text-delta' && part.text) {
-          if (newStep && out.result.text) out.say('\n');
+          const gap = newStep && (turn.holding ? held : out.result.text) ? '\n' : '';
           newStep = false;
-          out.say(part.text);
+          if (turn.holding) held += gap + part.text;
+          else {
+            sentence += gap + part.text;
+            const whole = /^[\s\S]*[.!?।](?=\s)/.exec(sentence)?.[0];
+            if (whole) {
+              send(whole);
+              sentence = sentence.slice(whole.length);
+            }
+          }
         } else if (part.type === 'tool-call' && part.invalid) {
           // A tool that does not exist, or arguments that do not parse. Nothing was run.
           out.tool({
@@ -727,6 +813,10 @@ export async function runGenie({
     failure ??= error;
   }
 
+  // Words held for a card that did not come. After a failure they are half a reply, and dropped.
+  if (!turn.preview && !turn.question && !failure && turn.unshown !== true && held.trim()) {
+    out.paragraph(exactNames(held.trim(), turn.names));
+  }
   const spoken = out.result.text.length;
   // A model sometimes changes the cart and asks for a yes without previewing it, or breaks off
   // before it can. There must be a card to say yes to, so code previews it. This places nothing.
@@ -736,14 +826,16 @@ export async function runGenie({
     if (!shown.ok) out.paragraph(shown.error.message);
   }
   if (failure) {
-    const busy = GenieBusyError.isInstance(failure);
+    const ready = turn.preview !== undefined || turn.question !== undefined;
+    // Silence with nothing to show for it reads as busy, which is what it is.
+    const busy = GenieBusyError.isInstance(failure) || (StalledError.isInstance(failure) && !ready);
     const { name, message: why = '' } = failure as Error;
-    if (!busy) console.error('Genie turn failed:', name, why.slice(0, 200));
+    if (!GenieBusyError.isInstance(failure)) {
+      console.error('Genie turn failed:', name, why.slice(0, 200));
+    }
     // A failure after the preview or question was ready lost only the model's wording of it.
-    if (busy || !(turn.preview || turn.question)) {
+    if (busy || !ready) {
       out.paragraph(busy ? BUSY_MESSAGE : 'Something went wrong. Please try again.');
-    } else if (unshown) {
-      out.paragraph('I was cut off, so check the items before you say yes.');
     }
     if (busy) out.data('busy', { message: BUSY_MESSAGE });
   }
@@ -755,18 +847,25 @@ export async function runGenie({
     const unsaid = options.filter((option) => !out.result.text.includes(option));
     if (unsaid.length > 0) out.paragraph(options.map((o) => `- ${o}`).join('\n'));
   } else if (turn.preview) {
-    const said = out.result.text.replaceAll(',', '');
-    if (!said.includes(String(turn.preview.total))) out.paragraph(previewLine(turn.preview));
+    // One line beside the card: it shows the rest.
+    out.paragraph(
+      failure && unshown
+        ? 'I was cut off, so check the items before you say yes.'
+        : cardLine(exactNames(held, turn.names), turn.preview),
+    );
   } else if (!out.result.text.trim()) {
     out.say("I couldn't finish that. Please try saying it another way.");
   }
 
   conversation.pending = turn.question ? undefined : turn.pending;
   conversation.asked = turn.question !== undefined;
-  const added = out.result.text.slice(failure ? 0 : spoken).trim();
+  conversation.names = [...turn.names].slice(-MAX_NAMES);
+  // The history holds what the user was shown: where code wrote the line, the model's words go.
+  const replaced = turn.preview !== undefined && !turn.question;
+  const added = out.result.text.slice(failure || replaced ? 0 : spoken).trim();
   remember(conversation, [
     user,
-    ...responses,
+    ...(replaced ? withoutText(responses) : responses),
     ...(added ? [{ role: 'assistant' as const, content: added }] : []),
   ]);
   return out.result;
@@ -818,14 +917,9 @@ export async function orderUsual({
     const preview = await traced(mcp, out, 'preview_order');
     if (!preview.ok) return preview.error.message;
     const view = preview.data as unknown as PreviewView;
-    conversation.pending = {
-      kind: 'order',
-      confirmationId: view.confirmation_id,
-      total: view.total,
-      expiresAt: view.expires_at,
-    };
+    conversation.pending = pendingFor(view);
     out.data('preview', view);
-    return previewLine(view);
+    return cardLine('', view);
   }
 
   out.say(await put());

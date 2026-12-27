@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { newConversation } from '../../src/agent/conversations.js';
 import { runGenie, type GenieEvent } from '../../src/agent/genie.js';
-import { BUSY_MESSAGE, GenieBusyError } from '../../src/agent/llm.js';
+import { BUSY_MESSAGE, createFallbackModel, GenieBusyError } from '../../src/agent/llm.js';
 import { connectMcp, GENIE_TOOLS, type McpSession } from '../../src/agent/mcpBridge.js';
 import { confirmations, orders } from '../../src/db/schema.js';
 import {
@@ -161,7 +161,11 @@ describe.skipIf(!TEST_URL)('Genie', () => {
       const model = scripted(...buildCart(cheap().dish.id));
       const { agent, say, events } = await chat(model);
       const first = await say('a snack');
-      expect(first.text).toContain(`₹${cheap().dish.price}`);
+      // The card says what is ordered; the words only ask.
+      expect(first.text).toBe("Here's your order. Tap Yes or type yes to place it.");
+      expect(events.find((e) => e.type === 'preview')?.data).toMatchObject({
+        total: cheap().dish.price,
+      });
       expect(await placed(agent)).toEqual([]);
       const requests = model.doStreamCalls.length;
 
@@ -202,6 +206,29 @@ describe.skipIf(!TEST_URL)('Genie', () => {
 
       expect(await placed(agent)).toEqual([]);
     });
+
+    it.each(['ok', 'ha', 'hmm'])(
+      'is asked for again after "%s", which places nothing',
+      async (grunt) => {
+        const model = scripted(...buildCart(cheap().dish.id));
+        const { agent, say, events, conversation } = await chat(model);
+        await say('a snack');
+        const requests = model.doStreamCalls.length;
+        events.length = 0;
+
+        const turn = await say(grunt);
+
+        expect(turn.text).toBe(`Place this ₹${cheap().dish.price} order? Tap Yes or type yes.`);
+        // The card again, so there is a live button, and no model is asked.
+        expect(events.map((e) => e.type)).toEqual(['preview', 'text']);
+        expect(model.doStreamCalls).toHaveLength(requests);
+        expect(await placed(agent)).toEqual([]);
+        expect(conversation.pending).toBeDefined();
+
+        await say('yes');
+        expect(await placed(agent)).toHaveLength(1);
+      },
+    );
 
     it('does nothing when the turn asked a question instead', async () => {
       const model = scripted(
@@ -282,6 +309,83 @@ describe.skipIf(!TEST_URL)('Genie', () => {
 
       expect(events.some((e) => e.type === 'preview')).toBe(false);
       expect(turn.tools.at(-1)?.summary).toContain('CONSTRAINT_VIOLATION');
+    });
+  });
+
+  describe('what is said', () => {
+    it('spells a name as the tools gave it', async () => {
+      const name = cheap().restaurant.name;
+      const wrong = name.replace(/([a-z])([a-z])/, '$2$1');
+      const model = scripted(
+        { calls: [['get_menu', { restaurant_id: cheap().restaurant.id }]] },
+        { text: `${wrong} has plenty to choose from.` },
+      );
+      const { say } = await chat(model);
+
+      expect((await say('what do they have')).text).toBe(`${name} has plenty to choose from.`);
+    });
+
+    it('is one line beside a card, whatever the model wrote', async () => {
+      const [first, second] = buildCart(cheap().dish.id);
+      const model = scripted(first!, second!, {
+        text: `Here is your order:\n- ${cheap().dish.nameSafe} from ${cheap().restaurant.name}\n- Total ₹${cheap().dish.price}`,
+      });
+      const { say, conversation } = await chat(model);
+      const turn = await say('a snack');
+
+      expect(turn.text).toBe("Here's your order. Tap Yes or type yes to place it.");
+      // The history holds what was shown.
+      expect(JSON.stringify(conversation.turns)).not.toContain('Here is your order:');
+    });
+  });
+
+  describe('a reply that goes silent half-way', () => {
+    /** Says a few words and then nothing, for ever. */
+    const silent = () =>
+      new MockLanguageModelV4({
+        modelId: 'silent',
+        doStream: async () => ({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: 'text-start', id: 't' });
+              controller.enqueue({ type: 'text-delta', id: 't', delta: 'Let me ' });
+            },
+          }),
+        }),
+      });
+
+    async function chatWith(...models: MockLanguageModelV4[]) {
+      const agent = await agentFor(world, VEG);
+      const mcp = await connectMcp({ url: `${await world.baseUrl()}/mcp`, token: agent.token });
+      sessions.push(mcp);
+      const events: GenieEvent[] = [];
+      const model = createFallbackModel(
+        models.map((m) => ({ name: m.modelId, model: m, rpm: 100 })),
+        { stallMs: 40, log: () => {} },
+      );
+      const turn = await runGenie({
+        conversation: newConversation(),
+        message: 'hello',
+        mcp,
+        model,
+        emit: (e) => events.push(e),
+      });
+      return { turn, events };
+    }
+
+    it('is taken over by the next model', async () => {
+      const next = scripted({ text: 'Hello! What would you like?' });
+      const { turn } = await chatWith(silent(), next);
+
+      expect(turn.text).toBe('Hello! What would you like?');
+      expect(next.doStreamCalls).toHaveLength(1);
+    });
+
+    it('is Genie being busy when there is no other', async () => {
+      const { turn, events } = await chatWith(silent());
+
+      expect(turn.text).toBe(BUSY_MESSAGE);
+      expect(events.some((e) => e.type === 'busy')).toBe(true);
     });
   });
 
@@ -388,7 +492,7 @@ describe.skipIf(!TEST_URL)('Genie', () => {
 
       expect(parts[0]).toMatchObject({ type: 'start' });
       expect(parts.at(-1)).toMatchObject({ type: 'finish' });
-      expect(textOf(parts)).toContain('Here is your order.');
+      expect(textOf(parts)).toBe("Here's your order. Tap Yes or type yes to place it.");
       const done = dataOf(parts, 'tool').filter((t) => t.status === 'done');
       expect(done.map((t) => t.name)).toEqual(['get_profile', 'add_to_cart', 'preview_order']);
       expect(done[1]).toMatchObject({

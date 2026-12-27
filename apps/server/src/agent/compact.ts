@@ -123,7 +123,7 @@ export function forModel(
         total: p.total,
         eta_min: p.eta_min,
         requires_reconfirm: p.requires_reconfirm,
-        next: 'Say items, total and time; ask for a yes. No more tools.',
+        next: 'The user sees this as a card. Reply with one short line asking for a yes and repeat none of it. No more tools.',
       };
     }
     case 'track_order': {

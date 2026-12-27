@@ -1,7 +1,8 @@
 /**
  * The one way Genie reaches a model. It is itself a model over a chain of free ones, each with its
- * own quota: on a 503, a 429 or silence it asks the next, leaves the one that failed alone for a
- * while, keeps each under its requests per minute, and says Genie is busy when none is left.
+ * own quota: on a 503, a 429 or silence it asks the next, keeps each under its requests per minute,
+ * and says Genie is busy when none is left. The chain is ordered by recent health: a model that
+ * failed, timed out or was slow lately goes to the back until its cooldown is over.
  */
 import { createGoogle } from '@ai-sdk/google';
 import { createGroq } from '@ai-sdk/groq';
@@ -27,6 +28,17 @@ export class GenieBusyError extends Error {
   }
 }
 
+/** A reply that went silent half-way. */
+export class StalledError extends Error {
+  override readonly name = 'StalledError';
+  constructor() {
+    super('The model stopped in mid-reply.');
+  }
+  static isInstance(error: unknown): boolean {
+    return error instanceof StalledError;
+  }
+}
+
 export interface ProviderSlot {
   /** `provider:model`, as logged. */
   name: string;
@@ -44,6 +56,12 @@ export interface LlmTiming {
   maxWaitMs: number;
   /** How long a streaming request may stay silent before the next model is asked instead. */
   firstOutputMs: number;
+  /** How long a reply that has begun may go silent before it is dropped. */
+  stallMs: number;
+  /** A first output later than this sends the model to the back of the line for a while. */
+  slowMs: number;
+  /** The longest a reply asked for in one piece may take. */
+  wholeReplyMs: number;
   /** How long a failed model is passed over. It doubles while the model keeps failing. */
   cooldownMs: number;
   log: (message: string) => void;
@@ -55,7 +73,10 @@ const DEFAULT_TIMING: LlmTiming = {
   now: Date.now,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   maxWaitMs: 30_000,
-  firstOutputMs: 8_000,
+  firstOutputMs: 6_000,
+  stallMs: 15_000,
+  slowMs: 4_000,
+  wholeReplyMs: 60_000,
   cooldownMs: 60_000,
   log: (message) => console.warn(message),
   answered: () => {},
@@ -127,14 +148,32 @@ function asCallError(error: unknown): APICallError {
 
 const PREAMBLE = ['stream-start', 'response-metadata', 'raw'];
 
+/** `next`, unless the provider says nothing for `ms`, when `silent` is told and it fails. */
+async function unlessSilent<T>(next: Promise<T>, ms: number, silent: () => void): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new StalledError());
+      silent();
+    }, ms);
+  });
+  try {
+    return await Promise.race([next, stalled]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * A provider may accept a request and then report a failure as the first thing in the stream.
  * Reading up to the first output turns that into a failure that can still be retried or passed on;
- * what was read is put back. A failure after that is `broke`: too late for this request.
+ * what was read is put back. A failure after that is `broke`: too late for this request. So is
+ * silence: after `stallMs` without a word the request is dropped and the stream fails.
  */
 async function started(
   result: LanguageModelV4StreamResult,
   broke: (error: unknown) => void,
+  { stallMs, drop }: { stallMs: number; drop: () => void },
 ): Promise<LanguageModelV4StreamResult> {
   const reader = result.stream.getReader();
   const head: LanguageModelV4StreamPart[] = [];
@@ -152,7 +191,10 @@ async function started(
     start: (controller) => head.forEach((part) => controller.enqueue(part)),
     async pull(controller) {
       try {
-        const { value, done } = await reader.read();
+        const { value, done } = await unlessSilent(reader.read(), stallMs, () => {
+          drop();
+          void reader.cancel().catch(() => {});
+        });
         if (done) return controller.close();
         if (value.type === 'error') broke(asCallError(value.error));
         controller.enqueue(value);
@@ -248,16 +290,24 @@ export function createFallbackModel(
   slots: readonly ProviderSlot[],
   timing: Partial<LlmTiming> = {},
 ): LanguageModelV4 {
-  const { now, sleep, maxWaitMs, firstOutputMs, cooldownMs, log, answered } = {
-    ...DEFAULT_TIMING,
-    ...timing,
-  };
+  const {
+    now,
+    sleep,
+    maxWaitMs,
+    firstOutputMs,
+    stallMs,
+    slowMs,
+    wholeReplyMs,
+    cooldownMs,
+    log,
+    answered,
+  } = { ...DEFAULT_TIMING, ...timing };
   const state = slots.map((slot) => ({
     ...slot,
     sent: [] as number[],
     /** Set by a rate limit: not to be asked before this. */
     limitedUntil: 0,
-    /** Set by a failure: passed over until this, unless nothing else is left. */
+    /** Set by a failure or a slow reply: at the back of the line until this. */
     coolUntil: 0,
     failures: 0,
   }));
@@ -266,6 +316,16 @@ export function createFallbackModel(
   function coolOff(slot: Slot): void {
     slot.coolUntil = now() + Math.min(cooldownMs * 2 ** slot.failures, MAX_COOLDOWN_MS);
     slot.failures++;
+  }
+
+  /**
+   * The healthy models in the order configured; failing that, the one whose cooldown ends first.
+   */
+  function healthiest(ready: Slot[]): Slot | undefined {
+    const t = now();
+    return (
+      ready.find((s) => s.coolUntil <= t) ?? [...ready].sort((a, b) => a.coolUntil - b.coolUntil)[0]
+    );
   }
 
   /** Time until this model may be asked at all. */
@@ -288,8 +348,7 @@ export function createFallbackModel(
     for (;;) {
       const open = state.filter((slot) => !spent.has(slot));
       const ready = open.filter((slot) => hardWait(slot) === 0);
-      // In order, passing over one that failed lately while another can be asked.
-      const slot = ready.find((s) => s.coolUntil <= now()) ?? ready[0];
+      const slot = healthiest(ready);
       if (!slot) {
         const wait = Math.min(...open.map(hardWait));
         // With nothing open this is Infinity.
@@ -301,11 +360,18 @@ export function createFallbackModel(
       signal?.throwIfAborted();
       const attempt = (attempts.get(slot) ?? 0) + 1;
       attempts.set(slot, attempt);
-      slot.sent.push(now());
+      const sentAt = now();
+      slot.sent.push(sentAt);
       try {
         const result = await send(slot);
-        slot.failures = 0;
-        slot.coolUntil = 0;
+        const took = now() - sentAt;
+        if (took > slowMs) {
+          log(`LLM ${slot.name} was slow: ${took} ms`);
+          slot.coolUntil = now() + cooldownMs;
+        } else {
+          slot.failures = 0;
+          slot.coolUntil = 0;
+        }
         answered(slot.name);
         return result;
       } catch (error) {
@@ -317,6 +383,7 @@ export function createFallbackModel(
           const daily = APICallError.isInstance(error) && /PerDay/.test(error.responseBody ?? '');
           const after = Math.max(retryAfterMs(error, now()) ?? cooldownMs, 1000);
           slot.limitedUntil = now() + (daily ? Math.max(after, DAILY_BLOCK_MS) : after);
+          slot.coolUntil = Math.max(slot.coolUntil, now() + cooldownMs);
           if (attempt >= RATE_ATTEMPTS) spent.add(slot);
         } else if (failure !== 'bad_call' || attempt >= 2) {
           spent.add(slot);
@@ -338,18 +405,27 @@ export function createFallbackModel(
     modelId: slots.map((s) => s.model.modelId).join(' then '),
     supportedUrls: slots[0]!.model.supportedUrls,
     doGenerate: (options) =>
-      run(options.abortSignal, (slot) => slot.model.doGenerate(to(slot, options))),
+      run(options.abortSignal, (slot) =>
+        within(wholeReplyMs, options.abortSignal, (abortSignal) =>
+          slot.model.doGenerate({ ...to(slot, options), abortSignal }),
+        ),
+      ),
     doStream: (options) =>
       run(options.abortSignal, (slot) =>
         within(firstOutputMs, options.abortSignal, async (abortSignal) => {
+          const stalled = new AbortController();
           const broke = (error: unknown) => {
             // The user leaving is not the model's failure.
             if (options.abortSignal?.aborted) return;
             log(`LLM ${slot.name} broke off: ${describe(error)}`);
             coolOff(slot);
           };
-          const result = await slot.model.doStream({ ...to(slot, options), abortSignal });
-          return signed(await started(result, broke), slot.name);
+          const result = await slot.model.doStream({
+            ...to(slot, options),
+            abortSignal: AbortSignal.any([abortSignal, stalled.signal]),
+          });
+          const watch = { stallMs, drop: () => stalled.abort() };
+          return signed(await started(result, broke, watch), slot.name);
         }),
       ),
   };

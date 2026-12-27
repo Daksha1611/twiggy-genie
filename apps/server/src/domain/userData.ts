@@ -129,6 +129,14 @@ export async function cancelOrder(
   );
 }
 
+export function listConfirmations(db: Db, { userId }: Ctx) {
+  return db
+    .select()
+    .from(confirmations)
+    .where(eq(confirmations.userId, userId))
+    .orderBy(confirmations.createdAt);
+}
+
 export async function getConfirmation(db: Db, { userId }: Ctx, id: string) {
   const [row] = await db
     .select()

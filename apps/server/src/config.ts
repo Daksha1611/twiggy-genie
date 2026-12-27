@@ -5,12 +5,15 @@ import { CLOCK_OVERRIDE_PATTERN } from './domain/clock.js';
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema);
 
-/** Genie's models in the order tried, each with its own free quota. */
+/**
+ * Genie's models, each with its own free quota. This is the order preferred while all are well;
+ * a model that fails or is slow goes to the back for a while (see `agent/llm.ts`).
+ */
 export const DEFAULT_LLM_CHAIN = [
-  'google:gemini-3.8-flash',
-  'google:gemini-3.5-flash-lite',
   'groq:openai/gpt-oss-120b',
   'groq:qwen/qwen3.8-27b',
+  'google:gemini-3.5-flash-lite',
+  'google:gemini-3.8-flash',
 ].join(',');
 
 const llmChain = z
@@ -46,6 +49,11 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    /**
+     * Lets the eval read what an eval user's run left behind (GET /api/eval/state). Off unless it
+     * is at least 16 characters and not the example value.
+     */
+    EVAL_ADMIN_KEY: z.string().default(''),
     /** Browser origins that may call the API, comma separated. */
     CORS_ORIGINS: z
       .string()

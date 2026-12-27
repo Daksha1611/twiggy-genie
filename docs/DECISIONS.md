@@ -351,3 +351,23 @@ Where this differs from the Phase 6 notes above, this is what the code does now.
 - The Connect page names the MCP clients it gives settings for, as the README does.
 - Browser tests run the real server with a scripted model, so they cost no quota (`e2e/`).
 
+
+## Phase 8
+
+### Before the evals: model health, stalls, typed confirmation (2026-12-22)
+
+- **The chain is ordered by recent health.** A model that failed, timed out, hit a limit or took
+  more than 4 s to start is moved to the back for a cooldown (a minute, or longer if it asked for
+  longer). A new model has 6 s to start answering. Groq is first by default: it answered in 1–4 s,
+  while some Gemini models took over 20 s. Each call logs which model answered.
+- **A reply cannot hang.** 15 s of silence mid-reply aborts it and the next model takes over. A whole
+  reply that is not streamed has 60 s. When no model can finish, the user gets the "Genie is busy"
+  message, or the preview card with a line saying the reply was cut off.
+- **Only clear words place an order.** "yes", "yeah", "haan", "haan ji", "confirm", "place it",
+  "go ahead" and the like do. "ha", "ok", "k", "hmm" and similar do not: Genie repeats the card and
+  asks "Place this ₹X order? Tap Yes or type yes." A wrong extra question costs one message; a wrong
+  order costs money.
+- **The card speaks for itself.** Beside a preview, the reply is one short line and repeats nothing
+  on the card. The server enforces this, not only the prompt.
+- **Names come from tool results.** A name the model misspells by a letter or two is replaced with
+  the one a tool returned. Longer inventions are not caught; the prompt asks for exact copies.

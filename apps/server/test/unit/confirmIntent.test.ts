@@ -1,6 +1,6 @@
 /** A typed yes is read by code. Anything it does not recognise in full is not a yes. */
 import { describe, expect, it } from 'vitest';
-import { confirmIntent } from '../../src/agent/confirmIntent.js';
+import { confirmIntent, readReply } from '../../src/agent/confirmIntent.js';
 
 describe('a yes', () => {
   it.each([
@@ -11,8 +11,9 @@ describe('a yes', () => {
     'yeah sure',
     'haan',
     'Haan ji',
-    'ha',
     'han ji',
+    'ok yes',
+    'hmm, ok, confirm',
     'confirm',
     'place it',
     'ok, place the order',
@@ -65,6 +66,35 @@ describe('not a yes', () => {
   ])('%s', (message) => {
     expect(confirmIntent(message)).toBe(false);
   });
+});
+
+describe('a grunt that may or may not be a yes', () => {
+  it.each([
+    'ha',
+    'Ha',
+    'haa',
+    'han',
+    'ok',
+    'OK.',
+    'okay',
+    'k',
+    'hmm',
+    'hm',
+    'ok thanks',
+    'ha ji',
+    'acha',
+    'done',
+  ])('%s is asked about, and places nothing', (message) => {
+    expect(readReply(message)).toBe('unsure');
+    expect(confirmIntent(message)).toBe(false);
+  });
+
+  it.each(['ok?', 'ha ha', 'no ok', 'ok, add a coke', 'thanks', 'please', ''])(
+    '"%s" is not one',
+    (message) => {
+      expect(readReply(message)).toBe('other');
+    },
+  );
 });
 
 describe('a yes to cancelling', () => {
