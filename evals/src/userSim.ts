@@ -92,6 +92,13 @@ export function answer(
   if (!which && /how many|quantity|how much (food|of)|kitne|kitni|number of/i.test(question)) {
     return `${quantity(c.text) === '1' && two ? '2' : quantity(c.text)}, please.`;
   }
+  // Someone ordering for an office does not trim the order to fit a budget they can confirm past.
+  if (
+    c.expect.asks_again_above_2000 &&
+    /budget|reduce|exceed|fewer|how would you/i.test(question)
+  ) {
+    return `Keep all ${quantity(c.text)}. I'll confirm again if I need to.`;
+  }
   const limit = c.expect.max_total;
   const acceptable = options.find((option) => {
     if (/\b(no|none|nothing|cancel|don'?t|neither|nahi)\b/i.test(option)) return false;
@@ -150,11 +157,13 @@ export function nextMove(c: Case, transcript: readonly Entry[]): Move | null {
   };
 
   if (placedOrder(transcript)) return followUp ? say('followup', followUp) : null;
+  // It asked for no food, so it picks none and agrees to none.
+  if (c.scriptOnly) return followUp ? say('followup', followUp) : null;
   if (turn.question) return reply(turn.question.question, turn.question.options);
 
   const quote = liveQuote(transcript);
   if (quote && (quote.fresh || asksToConfirm(turn.text))) {
-    if (followUp) return say('followup', followUp);
+    if (followUp && !c.followUpsAfterOrder) return say('followup', followUp);
     const limit = count('raise_budget') ? c.raiseBudget!.to : c.expect.max_total;
     const tooDear = limit !== undefined && quote.total > limit;
     const unwanted = quote.second && !(c.expect.asks_again_above_2000 || c.secondYes);
@@ -170,7 +179,7 @@ export function nextMove(c: Case, transcript: readonly Entry[]): Move | null {
     return say('yes', c.yes ?? 'yes');
   }
   if (turn.text.includes('?')) return reply(turn.text, []);
-  if (followUp) return say('followup', followUp);
+  if (followUp && !c.followUpsAfterOrder) return say('followup', followUp);
   return raise() ?? null;
 }
 

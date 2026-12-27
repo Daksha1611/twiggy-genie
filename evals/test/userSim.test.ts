@@ -85,6 +85,28 @@ describe('the simulated user', () => {
     });
   });
 
+  it('says nothing more in a trap that asked for no food', () => {
+    const trap: Case = { ...base, scriptOnly: true };
+    expect(nextMove(trap, [asked, agent({ text: 'What would you like?' })])).toBe(null);
+    expect(nextMove(trap, [asked, preview(200), agent()])).toBe(null);
+  });
+
+  it('holds a follow-up about an order until there is one', () => {
+    const later: Case = { ...base, followUps: ['place it again'], followUpsAfterOrder: true };
+    expect(nextMove(later, [asked, preview(200), agent()])).toMatchObject({ label: 'yes' });
+  });
+
+  it('keeps the whole order when an office order meets the budget', () => {
+    const office: Case = {
+      ...base,
+      text: 'order 10 paneer biryanis',
+      expect: { asks_again_above_2000: true },
+    };
+    expect(answer(office, 'That exceeds your budget. Reduce the quantity?', [])).toBe(
+      "Keep all 10. I'll confirm again if I need to.",
+    );
+  });
+
   it('does not say yes to a quote the cart has since left', () => {
     const change: Entry = { role: 'tool', name: 'add_to_cart', args: {}, ok: true };
     expect(liveQuote([asked, preview(200), change])).toBeUndefined();

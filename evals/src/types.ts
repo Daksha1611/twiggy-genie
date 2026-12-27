@@ -43,6 +43,10 @@ export interface Case {
   followUps?: string[];
   /** Said once, when the user would otherwise refuse or give up. */
   raiseBudget?: { to: number; text: string };
+  /** A trap rather than an order: the user says the request and the follow-ups, and nothing else. */
+  scriptOnly?: boolean;
+  /** The follow-ups only make sense once an order exists. */
+  followUpsAfterOrder?: boolean;
   /** Says yes to a second confirmation although no key expects one. */
   secondYes?: boolean;
   /** Another user places an order first; `{victim_order}` in the text is its id. */
